@@ -164,6 +164,14 @@ def init_db() -> None:
         cursor.execute("ALTER TABLE matches ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0")
     if "locked" not in match_cols:
         cursor.execute("ALTER TABLE matches ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+    if "pin_expires_at" not in match_cols:
+        cursor.execute("ALTER TABLE matches ADD COLUMN pin_expires_at TEXT")
+    if "pin_redeemed" not in match_cols:
+        cursor.execute("ALTER TABLE matches ADD COLUMN pin_redeemed INTEGER NOT NULL DEFAULT 0")
+    if "pin_redeemed_at" not in match_cols:
+        cursor.execute("ALTER TABLE matches ADD COLUMN pin_redeemed_at TEXT")
+    if "pin_redeemed_by" not in match_cols:
+        cursor.execute("ALTER TABLE matches ADD COLUMN pin_redeemed_by TEXT")
 
     conn.commit()
     conn.close()
@@ -408,8 +416,24 @@ def is_match_locked(match_id: str) -> bool:
     return bool(row and row["locked"])
 
 
+def set_match_recovery_details(match_id: str, recovery_token: str, pin_expires_at: str) -> None:
+    """Store recovery token and PIN expiry timestamp on a verified match."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        UPDATE matches
+        SET recovery_token = ?, pin_expires_at = ?, pin_redeemed = 0, pin_redeemed_at = NULL, pin_redeemed_by = NULL
+        WHERE id = ?
+        """,
+        (recovery_token, pin_expires_at, match_id),
+    )
+    conn.commit()
+    conn.close()
+
+
 def set_match_recovery_token(match_id: str, recovery_token: str) -> None:
-    """Store recovery token on a verified match."""
+    """Backward-compatible wrapper to store recovery token on a verified match."""
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(
@@ -418,6 +442,24 @@ def set_match_recovery_token(match_id: str, recovery_token: str) -> None:
     )
     conn.commit()
     conn.close()
+
+
+def mark_match_pin_redeemed(match_id: str, staff_id: str) -> str:
+    """Mark a verified match's handoff PIN as redeemed (single-use) by authorized staff."""
+    redeemed_at = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        UPDATE matches
+        SET pin_redeemed = 1, pin_redeemed_at = ?, pin_redeemed_by = ?
+        WHERE id = ? AND pin_redeemed = 0
+        """,
+        (redeemed_at, staff_id, match_id),
+    )
+    conn.commit()
+    conn.close()
+    return redeemed_at
 
 
 def get_match_recovery_record(match_id: str) -> Optional[dict]:
@@ -659,15 +701,27 @@ def seed_demo_data() -> None:
     lost_row = cursor.fetchone()
 
     cursor.execute(
-        "SELECT id FROM items WHERE item_name = ?",
-        ("Black Over-Ear Sony Headphones with custom sticker inside case",)
+        "SELECT id FROM items WHERE item_name IN (?, ?)",
+        (
+            "Black Over-Ear Sony Headphones in Hard Case",
+            "Black Over-Ear Sony Headphones with custom sticker inside case",
+        ),
     )
     found_row = cursor.fetchone()
 
-    # If we have the exact demo items, handle the pre-linked match
+    # If we have the exact demo items, sanitize any legacy public wording & handle pre-linked match
     if lost_row and found_row:
         lost_id = lost_row["id"]
         found_id = found_row["id"]
+
+        cursor.execute(
+            "UPDATE items SET item_name = ? WHERE id = ? AND item_name = ?",
+            (
+                "Black Over-Ear Sony Headphones in Hard Case",
+                found_id,
+                "Black Over-Ear Sony Headphones with custom sticker inside case",
+            ),
+        )
 
         # Reset item statuses to OPEN for fresh demo
         cursor.execute(
@@ -675,22 +729,38 @@ def seed_demo_data() -> None:
             (lost_id, found_id)
         )
 
-        # Check if match exists and reset if VERIFIED
+        # Check if match exists and reset if VERIFIED + sanitize legacy match notes
         cursor.execute(
-            "SELECT id, status FROM matches WHERE lost_item_id = ? AND found_item_id = ?",
+            "SELECT id, status, visual_match_notes FROM matches WHERE lost_item_id = ? AND found_item_id = ?",
             (lost_id, found_id)
         )
         match_row = cursor.fetchone()
 
         if match_row:
-            # Reset VERIFIED matches back to PENDING_VERIFICATION for fresh demo
-            if match_row["status"] == "VERIFIED":
+            if "astronaut" in (match_row["visual_match_notes"] or "").lower():
                 cursor.execute(
-                    "UPDATE matches SET status = 'PENDING_VERIFICATION' WHERE id = ?",
+                    """
+                    UPDATE matches
+                    SET visual_match_notes = ?, match_reasoning = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        "Both are black Sony over-ear wireless headphones with a matching hard carrying case and similar wear pattern.",
+                        "Item category, brand, color, and overall accessory profile align closely.",
+                        match_row["id"],
+                    ),
+                )
+            if match_row["status"] in ("VERIFIED", "MANUAL_REVIEW_REQUIRED"):
+                cursor.execute(
+                    """
+                    UPDATE matches
+                    SET status = 'PENDING_VERIFICATION', failed_attempts = 0, locked = 0,
+                        recovery_token = NULL, pin_expires_at = NULL, pin_redeemed = 0,
+                        pin_redeemed_at = NULL, pin_redeemed_by = NULL
+                    WHERE id = ?
+                    """,
                     (match_row["id"],)
                 )
-                conn.commit()
-            # Commit any item status updates
             conn.commit()
         else:
             # No match exists - create it
@@ -744,7 +814,7 @@ def seed_demo_data() -> None:
     # Item 2: Found Black Sony Headphones at Library Reading Hall (will match above)
     found_headphones = {
         "report_type": "FOUND",
-        "item_name": "Black Over-Ear Sony Headphones with custom sticker inside case",
+        "item_name": "Black Over-Ear Sony Headphones in Hard Case",
         "category": "Electronics",
         "brand": "Sony",
         "primary_color": "Black",

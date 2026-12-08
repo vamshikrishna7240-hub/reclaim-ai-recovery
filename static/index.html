@@ -24,7 +24,7 @@
             borderSubtle: '#27272A',
             textPrimary: '#FAFAFA',
             textSecondary: '#A1A1AA',
-            textMuted: '#71717A',
+            textMuted: '#94949E',
           },
         },
       },
@@ -87,6 +87,7 @@
   </style>
 </head>
 <body class="min-h-screen bg-[#09090B] text-[#FAFAFA] selection:bg-[#FAFAFA] selection:text-[#09090B]">
+  <a href="#mainContent" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2 focus:rounded-md focus:bg-[#FAFAFA] focus:text-[#09090B] focus:text-[13px] focus:font-medium">Skip to main content</a>
 
   <div class="min-h-screen flex">
     <!-- Mobile Sidebar Backdrop -->
@@ -118,7 +119,7 @@
       <!-- Navigation Links -->
       <nav class="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
         <div>
-          <p class="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-[#71717A]">Workspace</p>
+          <p class="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-[#94949E]">Workspace</p>
           <ul class="space-y-0.5">
             <li>
               <button type="button" data-nav="overview" onclick="switchView('overview')"
@@ -155,7 +156,7 @@
                   </svg>
                   <span>Directory</span>
                 </span>
-                <span id="navCountItems" class="text-[11px] font-mono tabular-nums text-[#71717A]">0</span>
+                <span id="navCountItems" class="text-[11px] font-mono tabular-nums text-[#94949E]">0</span>
               </button>
             </li>
             <li>
@@ -168,14 +169,14 @@
                   </svg>
                   <span>Matches &amp; Recovery</span>
                 </span>
-                <span id="navCountMatches" class="text-[11px] font-mono tabular-nums text-[#71717A]">0</span>
+                <span id="navCountMatches" class="text-[11px] font-mono tabular-nums text-[#94949E]">0</span>
               </button>
             </li>
           </ul>
         </div>
 
         <div>
-          <p class="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-[#71717A]">System</p>
+          <p class="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-[#94949E]">System</p>
           <ul class="space-y-0.5">
             <li>
               <button type="button" data-nav="activity" onclick="switchView('activity')"
@@ -195,7 +196,7 @@
       <!-- Sidebar Footer -->
       <div class="p-4 border-t border-[#27272A] space-y-2 shrink-0">
         <p class="text-[12px] font-medium text-[#FAFAFA]">reclaim.</p>
-        <p class="text-[11px] text-[#71717A] leading-relaxed">Lost doesn't mean gone.</p>
+        <p class="text-[11px] text-[#94949E] leading-relaxed">Lost doesn't mean gone.</p>
       </div>
     </aside>
 
@@ -221,7 +222,7 @@
         <div class="flex items-center gap-2.5 shrink-0">
           <!-- Scoped Notifications Trigger -->
           <div class="relative">
-            <button id="notifBtn" type="button" onclick="toggleNotificationsPopover()" title="Notifications" aria-label="Notifications"
+            <button id="notifBtn" type="button" onclick="toggleNotificationsPopover()" title="Notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notifPopover"
               class="relative inline-flex items-center justify-center w-8 h-8 rounded-md border border-[#27272A] bg-[#141416] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46] ui-transition focus-ring">
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
@@ -233,7 +234,7 @@
             <div id="notifPopover" class="hidden absolute right-0 mt-2 w-80 sm:w-96 rounded-lg bg-[#141416] border border-[#27272A] shadow-2xl z-50 overflow-hidden">
               <div class="px-4 py-3 border-b border-[#27272A] flex items-center justify-between">
                 <span class="text-[13px] font-semibold text-[#FAFAFA]">Notifications</span>
-                <span class="text-[11px] text-[#71717A]">Your reported cases</span>
+                <span class="text-[11px] text-[#94949E]">Your reported cases</span>
               </div>
               <div id="notifList" class="divide-y divide-[#27272A] max-h-80 overflow-y-auto">
                 <div class="p-4 text-[12px] text-[#A1A1AA]">Submit a report to receive scoped match and recovery updates.</div>
@@ -276,14 +277,14 @@
       </div>
 
       <!-- Main Viewport -->
-      <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+      <main id="mainContent" class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
 
         <!-- ================= VIEW 1: OVERVIEW ================= -->
         <section id="view-overview" class="space-y-7" aria-label="Dashboard Overview">
           <!-- Editorial Welcome Hero -->
           <div class="bg-[#141416] border border-[#27272A] rounded-lg p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div class="space-y-2 max-w-2xl">
-              <p class="text-[11px] font-mono uppercase tracking-[0.14em] text-[#71717A]">reclaim. recovery</p>
+              <p class="text-[11px] font-mono uppercase tracking-[0.14em] text-[#94949E]">reclaim. recovery</p>
               <h2 class="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] leading-tight text-[#FAFAFA]">Lost doesn't mean gone.</h2>
               <p class="text-[14px] text-[#A1A1AA] leading-relaxed">
                 Submit a lost or found report, inspect side-by-side matches, and verify ownership privately before pickup.
@@ -313,37 +314,37 @@
             <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4 sm:p-5">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[12px] font-medium text-[#A1A1AA]">Open Reports</span>
-                <svg class="w-4 h-4 text-[#71717A] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+                <svg class="w-4 h-4 text-[#94949E] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
               </div>
               <p id="statItems" class="text-2xl font-semibold tracking-tight text-[#FAFAFA] tabular-nums mt-2.5">—</p>
-              <p id="statItemsBreakdown" class="text-[12px] text-[#71717A] mt-1 tabular-nums">Loading registry</p>
+              <p id="statItemsBreakdown" class="text-[12px] text-[#94949E] mt-1 tabular-nums">Loading registry</p>
             </div>
 
             <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4 sm:p-5">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[12px] font-medium text-[#A1A1AA]">Potential Matches</span>
-                <svg class="w-4 h-4 text-[#71717A] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <svg class="w-4 h-4 text-[#94949E] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
               </div>
               <p id="statMatches" class="text-2xl font-semibold tracking-tight text-[#FAFAFA] tabular-nums mt-2.5">—</p>
-              <p id="statPendingMatches" class="text-[12px] text-[#71717A] mt-1 tabular-nums">Awaiting review</p>
+              <p id="statPendingMatches" class="text-[12px] text-[#94949E] mt-1 tabular-nums">Awaiting review</p>
             </div>
 
             <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4 sm:p-5">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[12px] font-medium text-[#A1A1AA]">Verified Claims</span>
-                <svg class="w-4 h-4 text-[#71717A] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                <svg class="w-4 h-4 text-[#94949E] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
               </div>
               <p id="statVerified" class="text-2xl font-semibold tracking-tight text-[#FAFAFA] tabular-nums mt-2.5">—</p>
-              <p class="text-[12px] text-[#71717A] mt-1">Ownership confirmed</p>
+              <p class="text-[12px] text-[#94949E] mt-1">Ownership confirmed</p>
             </div>
 
             <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4 sm:p-5">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[12px] font-medium text-[#A1A1AA]">Average Confidence</span>
-                <svg class="w-4 h-4 text-[#71717A] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                <svg class="w-4 h-4 text-[#94949E] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
               </div>
               <p id="statAvgConfidence" class="text-2xl font-semibold tracking-tight text-[#FAFAFA] tabular-nums mt-2.5">—</p>
-              <p class="text-[12px] text-[#71717A] mt-1">Across active pairings</p>
+              <p class="text-[12px] text-[#94949E] mt-1">Across active pairings</p>
             </div>
           </div>
 
@@ -434,15 +435,15 @@
                   <div>
                     <label for="contact_email" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Contact Email</label>
                     <input id="contact_email" name="contact_email" type="email" required placeholder="name@domain.edu"
-                      class="w-full h-10 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
-                    <p class="text-[11px] text-[#71717A] mt-1.5">Private. Used only for verification and recovery.</p>
+                      class="w-full h-10 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
+                    <p class="text-[11px] text-[#94949E] mt-1.5">Private. Used only for verification and recovery.</p>
                   </div>
 
                   <div>
                     <label for="reported_at" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Date &amp; Time Lost / Found (Optional)</label>
                     <input id="reported_at" name="reported_at" type="datetime-local"
                       class="w-full h-10 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
-                    <p class="text-[11px] text-[#71717A] mt-1.5">Defaults to current time if left blank.</p>
+                    <p class="text-[11px] text-[#94949E] mt-1.5">Defaults to current time if left blank.</p>
                   </div>
                 </div>
 
@@ -450,7 +451,7 @@
                   <label for="description" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Description &amp; Identifying Details</label>
                   <textarea id="description" name="description" rows="4" required
                     placeholder="Describe brand, color, model, stickers, scratches, or contents inside a case or bag. Specific details are protected and used to verify ownership..."
-                    class="w-full rounded-md border border-[#27272A] bg-[#09090B] p-3 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#FAFAFA] focus:outline-none ui-transition resize-y min-h-[108px]"></textarea>
+                    class="w-full rounded-md border border-[#27272A] bg-[#09090B] p-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition resize-y min-h-[108px]"></textarea>
                 </div>
 
                 <div>
@@ -464,7 +465,7 @@
                         <line x1="12" y1="3" x2="12" y2="15" />
                       </svg>
                       <span id="fileLabel" class="text-[13px] font-medium text-[#FAFAFA]">Click to upload or drag a photo</span>
-                      <span class="text-[11px] text-[#71717A] mt-1">JPEG, PNG, or WEBP up to 4 MB</span>
+                      <span class="text-[11px] text-[#94949E] mt-1">JPEG, PNG, or WEBP up to 4 MB</span>
                       <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" onchange="previewFile(this)" />
                     </label>
 
@@ -474,7 +475,7 @@
                         <img id="imagePreviewThumb" src="" alt="Selected evidence preview" class="w-12 h-12 rounded-md object-cover border border-[#27272A] bg-[#141416]" />
                         <div class="min-w-0">
                           <p id="imagePreviewName" class="text-[12px] font-medium text-[#FAFAFA] truncate"></p>
-                          <p id="imagePreviewSize" class="text-[11px] text-[#71717A] font-mono tabular-nums"></p>
+                          <p id="imagePreviewSize" class="text-[11px] text-[#94949E] font-mono tabular-nums"></p>
                         </div>
                       </div>
                       <button type="button" onclick="clearSelectedImage()" class="text-[12px] text-[#A1A1AA] hover:text-[#FAFAFA] px-2 py-1 rounded border border-[#27272A] hover:border-[#3F3F46] ui-transition">Remove</button>
@@ -552,13 +553,13 @@
             </div>
 
             <div class="relative w-full sm:w-72">
-              <svg class="w-3.5 h-3.5 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg class="w-3.5 h-3.5 text-[#94949E] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
               </svg>
               <input id="itemSearchInput" type="search" placeholder="Search items, zones, brands..." oninput="renderItemsGrid()"
                 aria-label="Search directory"
-                class="w-full h-9 rounded-md border border-[#27272A] bg-[#141416] pl-8 pr-3 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
+                class="w-full h-9 rounded-md border border-[#27272A] bg-[#141416] pl-8 pr-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
             </div>
           </div>
 
@@ -596,7 +597,10 @@
               <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Pipeline &amp; Audit Logs</h2>
               <p class="text-[13px] text-[#A1A1AA] mt-1">Backend agent execution steps, latency telemetry, and audit history.</p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="adminTokenInput" class="sr-only">Admin token</label>
+              <input id="adminTokenInput" type="password" placeholder="Admin token" aria-label="Admin token"
+                class="h-8 w-36 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 text-[12px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
               <button id="resetBtn" type="button" onclick="resetDemoData()"
                 class="px-3 py-1.5 rounded-md border border-[#27272A] bg-[#141416] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46] text-[12px] font-medium ui-transition focus-ring">
                 Reset Baseline
@@ -612,7 +616,7 @@
           <!-- Pipeline Stage Status Strip -->
           <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4">
             <div class="flex items-center justify-between mb-3">
-              <span class="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">Execution Stages</span>
+              <span class="text-[11px] font-medium uppercase tracking-wider text-[#94949E]">Execution Stages</span>
               <span id="statLatency" class="text-[12px] font-mono text-[#A1A1AA] tabular-nums">Idle</span>
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[12px] font-mono">
@@ -631,7 +635,7 @@
               <span id="statStatus" class="text-[12px] font-mono text-[#A1A1AA]">Ready</span>
             </div>
             <div id="tracePanel" aria-live="polite" class="divide-y divide-[#27272A] font-mono text-[12px] max-h-[460px] overflow-y-auto">
-              <div class="p-5 text-[#71717A]">No trace events loaded yet. Submit a report, verify a match, or inspect historical audit logs.</div>
+              <div class="p-5 text-[#94949E]">No trace events loaded yet. Submit a report, verify a match, or inspect historical audit logs.</div>
             </div>
           </div>
         </section>
@@ -643,7 +647,7 @@
   <!-- Ownership Verification & Recovery Modal -->
   <div id="verifyModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"
     class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full shadow-2xl overflow-hidden">
+    <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
       <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-4">
         <div>
           <h3 id="modalTitle" class="text-[15px] font-semibold text-[#FAFAFA]">Ownership Verification</h3>
@@ -665,7 +669,7 @@
   <!-- Item Detail Modal -->
   <div id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle"
     class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full shadow-2xl overflow-hidden">
+    <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
       <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-4">
         <div>
           <h3 id="itemModalTitle" class="text-[15px] font-semibold text-[#FAFAFA]">Item Details</h3>
@@ -932,7 +936,7 @@
             </div>
             <div class="text-right shrink-0 space-y-1">
               <span class="inline-block px-2 py-0.5 rounded text-[11px] border ${ok ? 'border-emerald-900/70 bg-emerald-950/30 text-emerald-400' : 'border-red-900/70 bg-red-950/30 text-red-400'}">${escapeHtml(t.status || 'OK')}</span>
-              <div class="text-[#71717A] text-[11px] tabular-nums">${t.latency_ms ?? 0} ms</div>
+              <div class="text-[#94949E] text-[11px] tabular-nums">${t.latency_ms ?? 0} ms</div>
             </div>
           </div>`;
       }).join('');
@@ -1077,7 +1081,7 @@
                   <span class="w-1.5 h-1.5 rounded-full ${isLost ? 'bg-amber-400' : 'bg-emerald-400'}"></span>
                   ${escapeHtml(item.report_type)}
                 </span>
-                <span class="text-[11px] font-mono text-[#71717A] text-right">${escapeHtml(item.location_zone)}</span>
+                <span class="text-[11px] font-mono text-[#94949E] text-right">${escapeHtml(item.location_zone)}</span>
               </div>
               <div class="flex items-start gap-3">
                 ${item.image_b64 ? '' : renderItemThumbnail(item, 'w-9 h-9 mt-0.5')}
@@ -1087,7 +1091,7 @@
                 </div>
               </div>
             </div>
-            <div class="mt-4 pt-3 border-t border-[#27272A] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#71717A]">
+            <div class="mt-4 pt-3 border-t border-[#27272A] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94949E]">
               <span>${escapeHtml(item.category || 'General')} · ${escapeHtml(item.primary_color || 'Unspecified')}</span>
               <span class="font-mono">${formatDate(item.reported_at)}</span>
             </div>
@@ -1113,7 +1117,7 @@
                   <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isLost ? 'bg-amber-400' : 'bg-emerald-400'}"></span>
                   <span class="text-[13px] font-medium text-[#FAFAFA] leading-snug break-words">${escapeHtml(item.item_name)}</span>
                 </div>
-                <p class="text-[12px] text-[#71717A] leading-snug">${escapeHtml(item.location_zone)} · ${escapeHtml(item.category)}</p>
+                <p class="text-[12px] text-[#94949E] leading-snug">${escapeHtml(item.location_zone)} · ${escapeHtml(item.category)}</p>
               </div>
             </div>
             <span class="text-[11px] font-mono text-[#A1A1AA] shrink-0 pt-0.5">${escapeHtml(item.report_type)}</span>
@@ -1138,27 +1142,27 @@
         ${imgHtml}
         <div class="grid grid-cols-2 gap-3 text-[12px]">
           <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <span class="text-[#71717A] block">Location Zone</span>
+            <span class="text-[#94949E] block">Location Zone</span>
             <span class="text-[#FAFAFA] font-medium mt-0.5 block">${escapeHtml(item.location_zone)}</span>
           </div>
           <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <span class="text-[#71717A] block">Category &amp; Brand</span>
+            <span class="text-[#94949E] block">Category &amp; Brand</span>
             <span class="text-[#FAFAFA] font-medium mt-0.5 block">${escapeHtml(item.category)} · ${escapeHtml(item.brand || 'N/A')}</span>
           </div>
           <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <span class="text-[#71717A] block">Primary Color</span>
+            <span class="text-[#94949E] block">Primary Color</span>
             <span class="text-[#FAFAFA] font-medium mt-0.5 block">${escapeHtml(item.primary_color || 'N/A')}</span>
           </div>
           <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <span class="text-[#71717A] block">Reported</span>
+            <span class="text-[#94949E] block">Reported</span>
             <span class="text-[#FAFAFA] font-medium mt-0.5 block">${formatDate(item.reported_at)}</span>
           </div>
         </div>
         <div class="p-3.5 rounded-md bg-[#09090B] border border-[#27272A] space-y-1.5">
-          <span class="text-[11px] uppercase tracking-wider text-[#71717A] block">Public Summary</span>
+          <span class="text-[11px] uppercase tracking-wider text-[#94949E] block">Public Summary</span>
           <p class="text-[13px] text-[#FAFAFA] leading-relaxed">${escapeHtml(item.public_summary || item.distinguishing_marks)}</p>
         </div>
-        <p class="text-[11px] text-[#71717A]">Private verification facts and contact details are excluded from public listings.</p>
+        <p class="text-[11px] text-[#94949E]">Private verification facts and contact details are excluded from public listings.</p>
       `;
       modal.classList.remove('hidden');
     }
@@ -1200,7 +1204,7 @@
         <div class="p-3.5 rounded-md bg-[#09090B] border border-[#27272A] space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[11px] font-medium uppercase tracking-wider ${accentClass}">${escapeHtml(label)}</span>
-            ${item?.reported_at ? `<span class="text-[11px] font-mono text-[#71717A]">${formatDate(item.reported_at)}</span>` : ''}
+            ${item?.reported_at ? `<span class="text-[11px] font-mono text-[#94949E]">${formatDate(item.reported_at)}</span>` : ''}
           </div>
           <div class="flex items-start gap-3">
             ${renderItemThumbnail(item, 'w-12 h-12')}
@@ -1227,18 +1231,19 @@
       container.innerHTML = allMatches.slice(0, 4).map(m => {
         const score = m.confidence_score || 0;
         const verified = m.status === 'VERIFIED';
+        const manualReview = m.status === 'MANUAL_REVIEW_REQUIRED';
 
         return `
           <div class="p-5 space-y-3.5 hover:bg-[#18181B]/30 ui-transition">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2.5">
                 <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A] text-[11px] font-mono tabular-nums text-[#FAFAFA]">${score}% match</span>
-                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium ${verified ? 'text-emerald-400' : 'text-amber-400'}">
-                  <span class="w-1.5 h-1.5 rounded-full ${verified ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
-                  ${verified ? 'Verified' : 'Pending Verification'}
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium ${verified ? 'text-emerald-400' : (manualReview ? 'text-red-400' : 'text-amber-400')}">
+                  <span class="w-1.5 h-1.5 rounded-full ${verified ? 'bg-emerald-400' : (manualReview ? 'bg-red-400' : 'bg-amber-400')}"></span>
+                  ${verified ? 'Verified' : (manualReview ? 'Manual Review Required' : 'Pending Verification')}
                 </span>
               </div>
-              <span class="text-[11px] font-mono text-[#71717A]">#${escapeHtml(m.id.slice(0, 8))}</span>
+              <span class="text-[11px] font-mono text-[#94949E]">#${escapeHtml(m.id.slice(0, 8))}</span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1247,7 +1252,7 @@
                 <div class="min-w-0 space-y-0.5">
                   <span class="text-[10px] font-medium uppercase tracking-wider text-amber-400 block">Lost</span>
                   <p class="text-[12px] font-medium text-[#FAFAFA] leading-snug break-words">${escapeHtml(m.lost_item?.item_name || 'Lost Item')}</p>
-                  <p class="text-[11px] text-[#71717A]">${escapeHtml(m.lost_item?.location_zone || '')}</p>
+                  <p class="text-[11px] text-[#94949E]">${escapeHtml(m.lost_item?.location_zone || '')}</p>
                 </div>
               </div>
               <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A] flex items-start gap-2.5">
@@ -1255,7 +1260,7 @@
                 <div class="min-w-0 space-y-0.5">
                   <span class="text-[10px] font-medium uppercase tracking-wider text-emerald-400 block">Found</span>
                   <p class="text-[12px] font-medium text-[#FAFAFA] leading-snug break-words">${escapeHtml(m.found_item?.item_name || 'Found Item')}</p>
-                  <p class="text-[11px] text-[#71717A]">${escapeHtml(m.found_item?.location_zone || '')}</p>
+                  <p class="text-[11px] text-[#94949E]">${escapeHtml(m.found_item?.location_zone || '')}</p>
                 </div>
               </div>
             </div>
@@ -1264,10 +1269,12 @@
               <p class="text-[12px] text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.visual_match_notes || m.match_reasoning)}</p>
               ${verified
                 ? `<button type="button" onclick="switchView('matches')" class="text-[12px] font-medium text-emerald-400 hover:underline shrink-0 self-start sm:self-center">View status</button>`
-                : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
-                     class="px-3.5 py-1.5 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition shrink-0 self-start sm:self-center focus-ring">
-                     Verify
-                   </button>`}
+                : (manualReview
+                    ? `<span class="text-[12px] font-medium text-red-400 shrink-0 self-start sm:self-center">Desk review required</span>`
+                    : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
+                         class="px-3.5 py-1.5 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition shrink-0 self-start sm:self-center focus-ring">
+                         Verify
+                       </button>`)}
             </div>
           </div>`;
       }).join('');
@@ -1291,6 +1298,7 @@
       list.innerHTML = filtered.map(m => {
         const score = m.confidence_score || 0;
         const verified = m.status === 'VERIFIED';
+        const manualReview = m.status === 'MANUAL_REVIEW_REQUIRED';
         const receipt = verifiedReceipts[m.id];
 
         return `
@@ -1300,12 +1308,12 @@
                 <span class="px-2.5 py-1 rounded bg-[#09090B] border border-[#27272A] text-[12px] font-mono font-medium tabular-nums text-[#FAFAFA]">
                   ${score}% Confidence
                 </span>
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-medium ${verified ? 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300' : 'border-amber-900/60 bg-amber-950/30 text-amber-300'}">
-                  <span class="w-1.5 h-1.5 rounded-full ${verified ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
-                  ${verified ? 'Ownership Verified' : 'Pending Verification'}
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-medium ${verified ? 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300' : (manualReview ? 'border-red-900/60 bg-red-950/30 text-red-300' : 'border-amber-900/60 bg-amber-950/30 text-amber-300')}">
+                  <span class="w-1.5 h-1.5 rounded-full ${verified ? 'bg-emerald-400' : (manualReview ? 'bg-red-400' : 'bg-amber-400')}"></span>
+                  ${verified ? 'Ownership Verified' : (manualReview ? 'Manual Review Required' : 'Pending Verification')}
                 </span>
               </div>
-              <span class="text-[11px] font-mono text-[#71717A]">Match #${escapeHtml(m.id.slice(0, 8))}</span>
+              <span class="text-[11px] font-mono text-[#94949E]">Match #${escapeHtml(m.id.slice(0, 8))}</span>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -1314,14 +1322,14 @@
             </div>
 
             <div class="p-4 rounded-md bg-[#09090B] border border-[#27272A] space-y-2.5 text-[12px]">
-              <p class="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">Matching Evidence</p>
+              <p class="text-[11px] font-medium uppercase tracking-wider text-[#94949E]">Matching Evidence</p>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
                 <div class="space-y-1">
-                  <span class="text-[#71717A] font-medium block">Visual &amp; Attribute Alignment</span>
+                  <span class="text-[#94949E] font-medium block">Visual &amp; Attribute Alignment</span>
                   <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.visual_match_notes || m.match_reasoning)}</p>
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[#71717A] font-medium block">Location &amp; Timing</span>
+                  <span class="text-[#94949E] font-medium block">Location &amp; Timing</span>
                   <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.spatial_temporal_notes)}</p>
                 </div>
               </div>
@@ -1346,10 +1354,12 @@
             <div class="flex items-center justify-end pt-1">
               ${verified
                 ? `<span class="text-[12px] font-medium text-emerald-400">Verification complete · Handoff PIN issued</span>`
-                : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
-                    class="px-4 py-2 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
-                    Verify Ownership
-                  </button>`}
+                : (manualReview
+                    ? `<span class="text-[12px] text-red-300">Insufficient private evidence — verify in person at the security desk</span>`
+                    : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
+                        class="px-4 py-2 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
+                        Verify Ownership
+                      </button>`)}
             </div>
           </article>`;
       }).join('');
@@ -1377,11 +1387,11 @@
         <div class="px-5 py-3 flex items-start justify-between gap-3">
           <div class="min-w-0 space-y-0.5">
             <p class="text-[12px] font-medium text-[#FAFAFA] break-words">${escapeHtml(l.action)}</p>
-            <p class="text-[11px] font-mono text-[#71717A]">${escapeHtml(l.agent_name)} · Item #${escapeHtml(String(l.item_id || '').slice(0, 8))}</p>
+            <p class="text-[11px] font-mono text-[#94949E]">${escapeHtml(l.agent_name)} · Item #${escapeHtml(String(l.item_id || '').slice(0, 8))}</p>
           </div>
           <div class="text-right shrink-0 space-y-0.5">
             <span class="text-[11px] font-mono text-[#A1A1AA] tabular-nums block">${l.latency_ms ?? 0} ms</span>
-            <span class="text-[11px] text-[#71717A] block">${formatDate(l.timestamp)}</span>
+            <span class="text-[11px] text-[#94949E] block">${formatDate(l.timestamp)}</span>
           </div>
         </div>
       `).join('');
@@ -1390,9 +1400,12 @@
     // Scoped In-App Notifications
     function toggleNotificationsPopover() {
       const pop = document.getElementById('notifPopover');
+      const btn = document.getElementById('notifBtn');
       if (!pop) return;
       pop.classList.toggle('hidden');
-      if (!pop.classList.contains('hidden')) {
+      const expanded = !pop.classList.contains('hidden');
+      if (btn) btn.setAttribute('aria-expanded', String(expanded));
+      if (expanded) {
         loadNotifications();
       }
     }
@@ -1426,7 +1439,7 @@
             <div class="p-3.5 ${n.is_read ? 'opacity-70' : 'bg-[#18181B]/40'} space-y-1.5">
               <div class="flex items-start justify-between gap-2">
                 <p class="text-[12px] font-semibold text-[#FAFAFA]">${escapeHtml(n.title)}</p>
-                <span class="text-[10px] font-mono text-[#71717A] shrink-0">${formatDate(n.created_at)}</span>
+                <span class="text-[10px] font-mono text-[#94949E] shrink-0">${formatDate(n.created_at)}</span>
               </div>
               <p class="text-[12px] text-[#A1A1AA] leading-relaxed">${escapeHtml(n.message)}</p>
               <div class="flex items-center justify-between pt-1">
@@ -1479,6 +1492,13 @@
 
       try {
         const formData = new FormData(e.target);
+        const rawReportedAt = formData.get('reported_at');
+        if (rawReportedAt && typeof rawReportedAt === 'string' && rawReportedAt.trim()) {
+          const parsedLocal = new Date(rawReportedAt);
+          if (!Number.isNaN(parsedLocal.getTime())) {
+            formData.set('reported_at', parsedLocal.toISOString());
+          }
+        }
         const res = await fetch('/api/reports', { method: 'POST', body: formData });
         const data = await parseJsonSafe(res);
         if (!res.ok) throw new Error(data.detail || 'Report submission failed');
@@ -1548,7 +1568,7 @@
               <div>
                 <label for="ans_${i}" class="block text-[12px] font-medium text-[#FAFAFA] mb-1.5">Question ${i + 1}: ${escapeHtml(q)}</label>
                 <input id="ans_${i}" type="text" required placeholder="Enter exact detail known to the owner"
-                  class="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
+                  class="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
               </div>
             `).join('')}
             <div class="pt-2 flex items-center justify-end gap-2.5">
@@ -1617,11 +1637,11 @@
                   <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                   Ownership Verified (${data.score}/100)
                 </span>
-                <span class="text-[11px] font-mono text-[#71717A]">Ready for Pickup</span>
+                <span class="text-[11px] font-mono text-[#94949E]">Ready for Pickup</span>
               </div>
 
               <div class="p-5 rounded-md bg-[#09090B] border border-[#27272A] text-center space-y-2">
-                <p class="text-[11px] uppercase tracking-wider text-[#71717A]">6-Digit Handoff PIN</p>
+                <p class="text-[11px] uppercase tracking-wider text-[#94949E]">6-Digit Handoff PIN</p>
                 <div class="flex items-center justify-center gap-3">
                   <p class="font-mono text-3xl font-semibold tracking-[0.2em] text-[#FAFAFA] tabular-nums">${escapeHtml(data.handoff.handoff_pin)}</p>
                   <button type="button" onclick="copyPin('${escapeHtml(data.handoff.handoff_pin)}', this)"
@@ -1679,7 +1699,9 @@
       statusEl.textContent = 'Executing';
 
       try {
-        const res = await fetch('/api/demo/run', { method: 'POST' });
+        const adminToken = (document.getElementById('adminTokenInput')?.value || '').trim();
+        const headers = adminToken ? { 'X-Admin-Token': adminToken } : {};
+        const res = await fetch('/api/demo/run', { method: 'POST', headers });
         const data = await parseJsonSafe(res);
         if (!res.ok) throw new Error(data.detail || 'Sample pipeline returned an error');
         if (data.claim_token && data.item?.id) saveClaimToken(data.item.id, data.claim_token);
@@ -1700,10 +1722,13 @@
       const btn = document.getElementById('resetBtn');
       btn.disabled = true;
       try {
-        const res = await fetch('/api/demo/reset', { method: 'POST' });
-        if (!res.ok) throw new Error('Failed to reset baseline data');
+        const adminToken = (document.getElementById('adminTokenInput')?.value || '').trim();
+        const headers = adminToken ? { 'X-Admin-Token': adminToken } : {};
+        const res = await fetch('/api/demo/reset', { method: 'POST', headers });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data.detail || 'Failed to reset baseline data');
         Object.keys(verifiedReceipts).forEach(k => delete verifiedReceipts[k]);
-        document.getElementById('tracePanel').innerHTML = '<div class="p-5 text-[#71717A]">Baseline data restored.</div>';
+        document.getElementById('tracePanel').innerHTML = '<div class="p-5 text-[#94949E]">Baseline data restored.</div>';
         document.getElementById('statLatency').textContent = 'Idle';
         document.getElementById('statStatus').textContent = 'Ready';
         showBanner('Baseline records restored.', 'neutral');
@@ -1731,12 +1756,18 @@
       }
     }
 
-    // Keyboard Escape closes open modals
+    // Keyboard Escape closes open modals and popovers
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         closeModal();
         closeItemModal();
         toggleMobileSidebar(false);
+        const pop = document.getElementById('notifPopover');
+        const btn = document.getElementById('notifBtn');
+        if (pop && !pop.classList.contains('hidden')) {
+          pop.classList.add('hidden');
+          if (btn) btn.setAttribute('aria-expanded', 'false');
+        }
       }
     });
 

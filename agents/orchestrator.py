@@ -3,7 +3,7 @@ import secrets
 import time
 from typing import Optional
 
-from core.gemini_client import GeminiService, GeminiServiceError
+from core.gemini_client import GeminiRateLimitError, GeminiService, GeminiServiceError
 from db.database import (
     get_item_by_id,
     get_match_by_id,
@@ -11,10 +11,11 @@ from db.database import (
     insert_item,
     log_agent_event,
     save_verification_challenge,
+    update_match_status,
 )
 from agents.intake_agent import IntakeAgent
 from agents.matcher_agent import DetectiveMatcherAgent
-from agents.verifier_agent import VerificationAgent
+from agents.verifier_agent import InsufficientEvidenceError, VerificationAgent
 from agents.recovery_agent import RecoveryAgent
 
 
@@ -52,7 +53,7 @@ class OrchestratorAgent:
         self.trace: list[dict] = []
 
     def _log_event(self, event: AgentTraceEvent, item_id: Optional[str] = None) -> None:
-        """Append to live trace and optionally persist to audit_logs."""
+        """Append to live trace and optionally persist sanitized audit log."""
         self.trace.append(event.to_dict())
         if item_id:
             log_agent_event(item_id, event.agent_name, event.action, event.latency_ms)
@@ -82,7 +83,6 @@ class OrchestratorAgent:
             detail=f"Initiated {report_type} report workflow for zone '{location_zone}'",
         ))
 
-        # Step 1: Intake
         start_time = time.time()
         try:
             extraction_result = await self.intake.process(
@@ -114,28 +114,19 @@ class OrchestratorAgent:
                 ),
                 item_id=item_id,
             )
+        except GeminiRateLimitError as e:
+            latency_ms = int((time.time() - start_time) * 1000)
+            self._log_event(AgentTraceEvent("IntakeAgent", latency_ms, "process_report", "RATE_LIMITED", str(e)))
+            return {"error": str(e), "error_code": 429, "trace": self.trace}
         except GeminiServiceError as e:
             latency_ms = int((time.time() - start_time) * 1000)
-            self._log_event(AgentTraceEvent(
-                agent_name="IntakeAgent",
-                latency_ms=latency_ms,
-                action="process_report",
-                status="FAILED",
-                detail=str(e),
-            ))
+            self._log_event(AgentTraceEvent("IntakeAgent", latency_ms, "process_report", "FAILED", str(e)))
             return {"error": str(e), "error_code": 502, "trace": self.trace}
         except Exception as e:
             latency_ms = int((time.time() - start_time) * 1000)
-            self._log_event(AgentTraceEvent(
-                agent_name="IntakeAgent",
-                latency_ms=latency_ms,
-                action="process_report",
-                status="FAILED",
-                detail=str(e),
-            ))
+            self._log_event(AgentTraceEvent("IntakeAgent", latency_ms, "process_report", "FAILED", str(e)))
             return {"error": str(e), "error_code": 500, "trace": self.trace}
 
-        # Step 2: Matcher
         start_time = time.time()
         try:
             matching_result = await self.matcher.find_matches(extraction_result)
@@ -152,29 +143,24 @@ class OrchestratorAgent:
                 ),
                 item_id=item_id,
             )
+        except GeminiRateLimitError as e:
+            latency_ms = int((time.time() - start_time) * 1000)
+            self._log_event(
+                AgentTraceEvent("DetectiveMatcherAgent", latency_ms, "find_matches", "RATE_LIMITED", str(e)),
+                item_id=item_id,
+            )
+            return {"error": str(e), "error_code": 429, "trace": self.trace}
         except GeminiServiceError as e:
             latency_ms = int((time.time() - start_time) * 1000)
             self._log_event(
-                AgentTraceEvent(
-                    agent_name="DetectiveMatcherAgent",
-                    latency_ms=latency_ms,
-                    action="find_matches",
-                    status="FAILED",
-                    detail=str(e),
-                ),
+                AgentTraceEvent("DetectiveMatcherAgent", latency_ms, "find_matches", "FAILED", str(e)),
                 item_id=item_id,
             )
             return {"error": str(e), "error_code": 502, "trace": self.trace}
         except Exception as e:
             latency_ms = int((time.time() - start_time) * 1000)
             self._log_event(
-                AgentTraceEvent(
-                    agent_name="DetectiveMatcherAgent",
-                    latency_ms=latency_ms,
-                    action="find_matches",
-                    status="FAILED",
-                    detail=str(e),
-                ),
+                AgentTraceEvent("DetectiveMatcherAgent", latency_ms, "find_matches", "FAILED", str(e)),
                 item_id=item_id,
             )
             return {"error": str(e), "error_code": 500, "trace": self.trace}
@@ -211,7 +197,7 @@ class OrchestratorAgent:
         return item
 
     async def generate_verification_challenge(self, match_id: str) -> dict:
-        """Generate and persist 3 ownership challenge questions for a match."""
+        """Generate and persist 3 ownership challenge questions strictly from private finder clues."""
         self.trace = []
         match = get_match_by_id(match_id)
         if not match:
@@ -224,6 +210,21 @@ class OrchestratorAgent:
         start_time = time.time()
         try:
             questions = await self.verifier.generate_questions(found_item)
+        except InsufficientEvidenceError as e:
+            latency_ms = int((time.time() - start_time) * 1000)
+            update_match_status(match_id, "MANUAL_REVIEW_REQUIRED")
+            self._log_event(
+                AgentTraceEvent("VerificationAgent", latency_ms, "manual_review_required", "MANUAL_REVIEW", str(e)),
+                item_id=match_id,
+            )
+            return {"error": str(e), "error_code": 422, "manual_review_required": True, "trace": self.trace}
+        except GeminiRateLimitError as e:
+            latency_ms = int((time.time() - start_time) * 1000)
+            self._log_event(
+                AgentTraceEvent("VerificationAgent", latency_ms, "generate_questions", "RATE_LIMITED", str(e)),
+                item_id=match_id,
+            )
+            return {"error": str(e), "error_code": 429, "trace": self.trace}
         except GeminiServiceError as e:
             latency_ms = int((time.time() - start_time) * 1000)
             self._log_event(
@@ -261,7 +262,7 @@ class OrchestratorAgent:
     ) -> dict:
         """
         Process an ownership verification claim using persisted challenge questions
-        and full internal hidden_verification_facts, followed by RecoveryAgent on pass.
+        and genuinely private finder evidence, followed by RecoveryAgent on pass.
         """
         self.trace = []
 
@@ -298,7 +299,6 @@ class OrchestratorAgent:
             item_id=match_id,
         )
 
-        # Load persisted questions so answers are graded against the exact questions asked
         challenge = get_verification_challenge(match_id)
         if challenge and len(challenge.get("questions", [])) == 3:
             questions = challenge["questions"]
@@ -306,6 +306,21 @@ class OrchestratorAgent:
             start_time = time.time()
             try:
                 questions = await self.verifier.generate_questions(found_item)
+            except InsufficientEvidenceError as e:
+                latency_ms = int((time.time() - start_time) * 1000)
+                update_match_status(match_id, "MANUAL_REVIEW_REQUIRED")
+                self._log_event(
+                    AgentTraceEvent("VerificationAgent", latency_ms, "manual_review_required", "MANUAL_REVIEW", str(e)),
+                    item_id=match_id,
+                )
+                return {"error": str(e), "error_code": 422, "manual_review_required": True, "trace": self.trace}
+            except GeminiRateLimitError as e:
+                latency_ms = int((time.time() - start_time) * 1000)
+                self._log_event(
+                    AgentTraceEvent("VerificationAgent", latency_ms, "generate_questions", "RATE_LIMITED", str(e)),
+                    item_id=match_id,
+                )
+                return {"error": str(e), "error_code": 429, "trace": self.trace}
             except GeminiServiceError as e:
                 latency_ms = int((time.time() - start_time) * 1000)
                 self._log_event(
@@ -326,10 +341,24 @@ class OrchestratorAgent:
                 item_id=match_id,
             )
 
-        # Verify answers
         start_time = time.time()
         try:
             verdict = await self.verifier.verify_answers(found_item, questions, claimant_answers)
+        except InsufficientEvidenceError as e:
+            latency_ms = int((time.time() - start_time) * 1000)
+            update_match_status(match_id, "MANUAL_REVIEW_REQUIRED")
+            self._log_event(
+                AgentTraceEvent("VerificationAgent", latency_ms, "manual_review_required", "MANUAL_REVIEW", str(e)),
+                item_id=match_id,
+            )
+            return {"error": str(e), "error_code": 422, "manual_review_required": True, "trace": self.trace}
+        except GeminiRateLimitError as e:
+            latency_ms = int((time.time() - start_time) * 1000)
+            self._log_event(
+                AgentTraceEvent("VerificationAgent", latency_ms, "verify_answers", "RATE_LIMITED", str(e)),
+                item_id=match_id,
+            )
+            return {"error": str(e), "error_code": 429, "trace": self.trace}
         except GeminiServiceError as e:
             latency_ms = int((time.time() - start_time) * 1000)
             self._log_event(
@@ -368,14 +397,13 @@ class OrchestratorAgent:
         handoff_receipt = self.recovery.initiate_handoff(match_id, lost_item, found_item)
         latency_ms = int((time.time() - start_time) * 1000)
 
-        # Never log the raw handoff_pin or recovery_token into trace or audit_logs
         self._log_event(
             AgentTraceEvent(
                 agent_name="RecoveryAgent",
                 latency_ms=latency_ms,
                 action="initiate_handoff",
                 status="SUCCESS",
-                detail="Issued cryptographic 6-digit handoff PIN and dispatched scoped recovery notice",
+                detail="Issued expiring single-use 6-digit handoff PIN and dispatched scoped recovery notice",
             ),
             item_id=match_id,
         )

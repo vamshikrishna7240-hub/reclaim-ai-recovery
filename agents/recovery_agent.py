@@ -1,14 +1,16 @@
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from pydantic import BaseModel
 
+from core.config import PIN_TTL_HOURS
 from core.gemini_client import GeminiService
 from db import database as db
 from db.database import (
     create_notification,
-    set_match_recovery_token,
+    set_match_recovery_details,
     update_item_status,
     update_match_status,
 )
@@ -19,6 +21,8 @@ class HandoffReceipt(BaseModel):
     match_id: str
     handoff_pin: str
     recovery_token: str
+    pin_expires_at: str
+    pin_redeemed: bool
     pickup_desk: str
     notification_dispatched: bool
     message: str
@@ -27,7 +31,7 @@ class HandoffReceipt(BaseModel):
 class RecoveryAgent:
     """
     Agent that handles the recovery handoff process,
-    generating secure PINs, recovery tokens, and scoped notifications.
+    generating expiring single-use PINs, recovery tokens, and scoped notifications.
     """
 
     def __init__(self, gemini_service: Optional[GeminiService] = None):
@@ -36,16 +40,17 @@ class RecoveryAgent:
     def initiate_handoff(self, match_id: str, lost_item: dict, found_item: dict) -> dict:
         """
         Initiate the recovery handoff process.
-        Generates a 6-digit PIN and scoped recovery token, updates item/match statuses,
-        and creates persisted in-app notifications.
+        Generates an expiring 6-digit single-use PIN and scoped recovery token,
+        updates item/match statuses, and creates persisted in-app notifications.
         """
         start_time = time.time()
 
         handoff_pin = str(secrets.randbelow(900000) + 100000)
         recovery_token = secrets.token_urlsafe(24)
+        pin_expires_at = (datetime.now(timezone.utc) + timedelta(hours=PIN_TTL_HOURS)).isoformat()
 
         update_match_status(match_id, "VERIFIED")
-        set_match_recovery_token(match_id, recovery_token)
+        set_match_recovery_details(match_id, recovery_token, pin_expires_at)
         update_item_status(lost_item["id"], "RECOVERED")
         update_item_status(found_item["id"], "RECOVERED")
 
@@ -60,7 +65,6 @@ class RecoveryAgent:
 
         pickup_desk = "Main Campus Security & Lost-Found Desk (Block A)"
 
-        # Dispatch persisted scoped notifications (never expose raw PIN in shared logs/notifications)
         lost_email = lost_item.get("contact_email") or ""
         found_email = found_item.get("contact_email") or ""
         dispatched = False
@@ -71,7 +75,7 @@ class RecoveryAgent:
                 item_id=lost_item["id"],
                 match_id=match_id,
                 title="Ownership verified — ready for pickup",
-                message=f"Verification succeeded for '{lost_item.get('item_name', 'your item')}'. Present your issued handoff PIN at {pickup_desk}.",
+                message=f"Verification succeeded for '{lost_item.get('item_name', 'your item')}'. Present your single-use PIN at {pickup_desk} before it expires.",
             )
             dispatched = True
 
@@ -91,9 +95,11 @@ class RecoveryAgent:
             match_id=match_id,
             handoff_pin=handoff_pin,
             recovery_token=recovery_token,
+            pin_expires_at=pin_expires_at,
+            pin_redeemed=False,
             pickup_desk=pickup_desk,
             notification_dispatched=dispatched,
-            message="Recovery authorized. Present your 6-digit PIN at the security desk to collect your item.",
+            message=f"Recovery authorized. Present your single-use 6-digit PIN at {pickup_desk} within {PIN_TTL_HOURS} hours.",
         )
 
         return {

@@ -1,6 +1,8 @@
 import html
+import re
 import time
-from typing import Dict, List
+from typing import Dict, Iterable, List
+
 from core.config import ALLOWED_MIME_TYPES, MAX_IMAGE_BYTES
 
 
@@ -17,12 +19,74 @@ def validate_image_upload(content_type: str, data: bytes) -> None:
 
 
 def sanitize_text(text: str, max_len: int = 1000) -> str:
-    """Strips leading/trailing whitespace, truncates to max_len, and escapes HTML tags."""
+    """Strips control chars/whitespace, truncates to max_len, and escapes HTML tags."""
     if not text:
         return ""
-    stripped = text.strip()
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(text))
+    stripped = cleaned.strip()
     truncated = stripped[:max_len]
     return html.escape(truncated)
+
+
+def wrap_untrusted_text(label: str, text: str, max_len: int = 1000) -> str:
+    """
+    Wrap untrusted user input inside explicit XML-style delimiters after stripping
+    closing tag spoofing so LLM prompts treat it strictly as data.
+    """
+    safe = (text or "")[:max_len]
+    safe = re.sub(r"</?\s*untrusted_[a-z0-9_]+\s*>", " ", safe, flags=re.IGNORECASE)
+    return f"<untrusted_{label}>\n{safe}\n</untrusted_{label}>"
+
+
+def redact_private_clues(text: str, hidden_facts: Iterable[str]) -> str:
+    """
+    Remove exact private clue phrases or distinctive multi-word segments
+    from public-facing explanations or audit reasons.
+    """
+    if not text:
+        return ""
+    sanitized = str(text)
+    for fact in hidden_facts or []:
+        clean_fact = (fact or "").strip()
+        if len(clean_fact) < 4:
+            continue
+        sanitized = re.sub(re.escape(clean_fact), "[redacted detail]", sanitized, flags=re.IGNORECASE)
+        # Also redact significant 3+ word subphrases from the private fact
+        words = [w for w in re.findall(r"[A-Za-z0-9'-]+", clean_fact) if len(w) > 2]
+        if len(words) >= 3:
+            for idx in range(len(words) - 2):
+                phrase = r"\s+".join(re.escape(w) for w in words[idx:idx + 3])
+                sanitized = re.sub(phrase, "[redacted detail]", sanitized, flags=re.IGNORECASE)
+    return sanitized
+
+
+def filter_genuinely_private_facts(
+    hidden_facts: Iterable[str],
+    public_fields: Iterable[str],
+) -> list[str]:
+    """
+    Keep only hidden verification facts that are specific and NOT already exposed
+    in publicly visible fields (brand, primary_color, category, item_name, public_summary).
+    """
+    public_blob = " ".join((f or "").lower() for f in public_fields)
+    public_tokens = {w for w in re.findall(r"[a-z0-9]+", public_blob) if len(w) > 2}
+
+    private_facts: list[str] = []
+    for fact in hidden_facts or []:
+        f_clean = (fact or "").strip()
+        if len(f_clean) < 6:
+            continue
+        if f_clean.lower() in public_blob:
+            continue
+        fact_tokens = {w for w in re.findall(r"[a-z0-9]+", f_clean.lower()) if len(w) > 2}
+        if not fact_tokens:
+            continue
+        # Reject facts whose informative tokens are completely contained in public text
+        novel_tokens = fact_tokens - public_tokens
+        if not novel_tokens:
+            continue
+        private_facts.append(f_clean)
+    return private_facts
 
 
 class SlidingWindowRateLimiter:

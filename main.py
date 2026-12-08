@@ -2,6 +2,7 @@
 reclaim. (Lost & Found Detective) - FastAPI Application
 """
 
+import os
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -13,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from core.config import ALLOWED_MIME_TYPES, MAX_IMAGE_BYTES  # noqa: F401
+import core.config as app_config
 from core.security import SlidingWindowRateLimiter, sanitize_text, validate_image_upload
 from db import database as db
 from db.database import (
@@ -28,6 +29,8 @@ from db.database import (
     list_matches,
     list_notifications_for_claim_tokens,
     list_open_items,
+    log_agent_event,
+    mark_match_pin_redeemed,
     mark_notification_read,
     seed_demo_data,
     serialize_public_item,
@@ -74,6 +77,40 @@ app.add_middleware(
 )
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization.split(" ", 1)[1].strip()
+    return None
+
+
+def _require_admin_token(x_admin_token: Optional[str], authorization: Optional[str]) -> None:
+    expected = (os.getenv("DEMO_ADMIN_TOKEN", "") or app_config.DEMO_ADMIN_TOKEN).strip()
+    if not expected:
+        raise HTTPException(
+            status_code=403,
+            detail="Administrative demo/reset endpoints are disabled unless DEMO_ADMIN_TOKEN is configured.",
+        )
+    provided = (x_admin_token or _extract_bearer(authorization) or "").strip()
+    if not provided:
+        raise HTTPException(status_code=401, detail="Admin token required.")
+    if not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Invalid admin token.")
+
+
+def _require_staff_token(x_staff_token: Optional[str], authorization: Optional[str]) -> None:
+    expected = (os.getenv("STAFF_AUTH_TOKEN", "") or app_config.STAFF_AUTH_TOKEN).strip()
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="Staff redemption is unavailable until STAFF_AUTH_TOKEN is configured.",
+        )
+    provided = (x_staff_token or _extract_bearer(authorization) or "").strip()
+    if not provided:
+        raise HTTPException(status_code=401, detail="Staff authorization token required.")
+    if not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Invalid staff authorization token.")
 
 
 def _parse_claim_tokens(x_claim_token: Optional[str], x_claim_tokens: Optional[str]) -> list[str]:
@@ -169,7 +206,7 @@ async def get_matches():
 
 @app.get("/api/audit-logs")
 async def get_audit_logs():
-    """Get latest 25 audit log entries."""
+    """Get latest 25 sanitized audit log entries."""
     logs = list_audit_logs()
     return logs[-25:] if len(logs) > 25 else logs
 
@@ -257,13 +294,18 @@ async def get_verification_questions(
     x_claim_token: Optional[str] = Header(None),
     x_claim_tokens: Optional[str] = Header(None),
 ):
-    """Generate and persist 3 privacy-safe verification questions for a match."""
+    """Generate and persist 3 privacy-safe verification questions from private finder clues."""
     match = get_match_by_id(match_id)
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
 
     if match.status == "VERIFIED":
         raise HTTPException(status_code=409, detail="This match has already been verified.")
+    if match.status == "MANUAL_REVIEW_REQUIRED":
+        raise HTTPException(
+            status_code=422,
+            detail="Insufficient private finder evidence for automated questions. Manual desk review required.",
+        )
 
     if is_match_locked(match_id):
         raise HTTPException(status_code=429, detail="Verification locked due to repeated failed attempts.")
@@ -308,6 +350,11 @@ async def verify_match(
 
     if match.status == "VERIFIED":
         raise HTTPException(status_code=409, detail="This match has already been verified.")
+    if match.status == "MANUAL_REVIEW_REQUIRED":
+        raise HTTPException(
+            status_code=422,
+            detail="Insufficient private finder evidence. This match requires manual staff review.",
+        )
 
     if is_match_locked(match_id):
         raise HTTPException(
@@ -367,12 +414,9 @@ async def get_match_recovery(
     """
     Retrieve the handoff PIN and pickup instructions for a verified match.
     Requires a valid recovery_token or the lost item's claim_token.
+    Omit PIN once redeemed or expired.
     """
-    bearer_token = None
-    if authorization and authorization.lower().startswith("bearer "):
-        bearer_token = authorization.split(" ", 1)[1].strip()
-
-    provided_recovery = (x_recovery_token or bearer_token or "").strip()
+    provided_recovery = (x_recovery_token or _extract_bearer(authorization) or "").strip()
     claim_tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens)
     if not provided_recovery and not claim_tokens:
         raise HTTPException(status_code=401, detail="Authorization token required to access recovery PIN.")
@@ -397,12 +441,81 @@ async def get_match_recovery(
     if match.get("status") != "VERIFIED":
         raise HTTPException(status_code=409, detail="Match has not completed ownership verification.")
 
+    pin_redeemed = bool(match.get("pin_redeemed"))
+    expires_at = match.get("pin_expires_at")
+    expired = False
+    if expires_at:
+        try:
+            exp_dt = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            expired = datetime.now(timezone.utc) > exp_dt
+        except ValueError:
+            expired = False
+
     found_item = rec.get("found_item") or {}
     return {
         "match_id": match_id,
-        "handoff_pin": found_item.get("handoff_pin"),
+        "handoff_pin": None if (pin_redeemed or expired) else found_item.get("handoff_pin"),
+        "pin_expires_at": expires_at,
+        "pin_redeemed": pin_redeemed,
+        "pin_expired": expired,
         "pickup_desk": "Main Campus Security & Lost-Found Desk (Block A)",
         "status": match.get("status"),
+    }
+
+
+@app.post("/api/matches/{match_id}/redeem")
+async def redeem_recovery_pin(
+    match_id: str,
+    body: dict = Body(...),
+    authorization: Optional[str] = Header(None),
+    x_staff_token: Optional[str] = Header(None),
+):
+    """
+    Single-use, expiry-checked recovery PIN redemption by authorized campus staff.
+    """
+    _require_staff_token(x_staff_token, authorization)
+
+    submitted_pin = sanitize_text(str(body.get("pin", ""))).strip()
+    staff_id = sanitize_text(str(body.get("staff_id", "security-desk"))).strip() or "security-desk"
+    if not submitted_pin:
+        raise HTTPException(status_code=400, detail="6-digit recovery PIN is required.")
+
+    rec = get_match_recovery_record(match_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Match not found")
+
+    match = rec["match"]
+    if match.get("status") != "VERIFIED":
+        raise HTTPException(status_code=409, detail="Match is not verified for PIN redemption.")
+
+    if match.get("pin_redeemed"):
+        raise HTTPException(status_code=409, detail="Recovery PIN has already been redeemed.")
+
+    expires_at = match.get("pin_expires_at")
+    if expires_at:
+        try:
+            exp_dt = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > exp_dt:
+                raise HTTPException(status_code=410, detail="Recovery PIN has expired.")
+        except ValueError:
+            pass
+
+    expected_pin = ((rec.get("found_item") or {}).get("handoff_pin") or "").strip()
+    if not expected_pin or not secrets.compare_digest(submitted_pin, expected_pin):
+        raise HTTPException(status_code=403, detail="Invalid recovery PIN.")
+
+    redeemed_at = mark_match_pin_redeemed(match_id, staff_id)
+    log_agent_event(match_id, "RecoveryAgent", "redeem_pin", 1)
+
+    return {
+        "redeemed": True,
+        "match_id": match_id,
+        "redeemed_at": redeemed_at,
+        "redeemed_by": staff_id,
     }
 
 
@@ -437,8 +550,13 @@ async def read_notification(
 
 
 @app.post("/api/demo/run")
-async def run_demo():
-    """Run an end-to-end live demo scenario matching the seeded MacBook Air M2 Sleeve."""
+async def run_demo(
+    authorization: Optional[str] = Header(None),
+    x_admin_token: Optional[str] = Header(None),
+):
+    """Protected endpoint to run an end-to-end sample scenario matching the seeded MacBook Air M2 Sleeve."""
+    _require_admin_token(x_admin_token, authorization)
+
     now = datetime.now(timezone.utc).isoformat()
     demo_desc = (
         "Found Silver MacBook Air M2 13-inch protective sleeve and MagSafe 3 charger "
@@ -486,8 +604,13 @@ async def run_demo():
 
 
 @app.post("/api/demo/reset")
-async def reset_demo():
-    """Reset database back to the clean 4 baseline seeded items."""
+async def reset_demo(
+    authorization: Optional[str] = Header(None),
+    x_admin_token: Optional[str] = Header(None),
+):
+    """Protected endpoint to reset database back to the clean 4 baseline seeded items."""
+    _require_admin_token(x_admin_token, authorization)
+
     init_db()
     conn = db.get_connection()
     cursor = conn.cursor()

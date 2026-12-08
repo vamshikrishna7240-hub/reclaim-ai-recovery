@@ -1,3 +1,4 @@
+import os
 import pytest
 from fastapi.testclient import TestClient
 from db.database import init_db, seed_demo_data
@@ -6,12 +7,18 @@ from core.security import sanitize_text
 from core.gemini_client import GeminiService
 
 
+TEST_ADMIN_TOKEN = "test-admin-secret"
+TEST_STAFF_TOKEN = "test-staff-secret"
+
+
 @pytest.fixture(scope="module")
 def client():
+    os.environ["DEMO_ADMIN_TOKEN"] = TEST_ADMIN_TOKEN
+    os.environ["STAFF_AUTH_TOKEN"] = TEST_STAFF_TOKEN
     init_db()
     seed_demo_data()
     with TestClient(app) as c:
-        c.post("/api/demo/reset")
+        c.post("/api/demo/reset", headers={"X-Admin-Token": TEST_ADMIN_TOKEN})
         yield c
 
 
@@ -43,10 +50,10 @@ def test_public_items_and_matches_redact_secrets(client):
 
 
 def test_demo_run_and_reset(client):
-    client.post("/api/demo/reset")
+    client.post("/api/demo/reset", headers={"X-Admin-Token": TEST_ADMIN_TOKEN})
     before_matches = len(client.get("/api/matches").json())
 
-    demo = client.post("/api/demo/run")
+    demo = client.post("/api/demo/run", headers={"X-Admin-Token": TEST_ADMIN_TOKEN})
     assert demo.status_code == 200
     payload = demo.json()
     assert "hidden_verification_facts" not in payload["item"]
@@ -55,7 +62,7 @@ def test_demo_run_and_reset(client):
     after_matches = len(client.get("/api/matches").json())
     assert after_matches == before_matches + 1
 
-    reset = client.post("/api/demo/reset")
+    reset = client.post("/api/demo/reset", headers={"X-Admin-Token": TEST_ADMIN_TOKEN})
     assert reset.status_code == 200
     assert len(client.get("/api/matches").json()) == before_matches
 
@@ -91,7 +98,7 @@ def test_security_utilities():
 def test_full_end_to_end_found_first_image_auth_recovery_and_logs(client):
     import base64
 
-    client.post("/api/demo/reset")
+    client.post("/api/demo/reset", headers={"X-Admin-Token": TEST_ADMIN_TOKEN})
 
     # Minimal valid 1x1 PNG image bytes
     png_bytes = base64.b64decode(
@@ -203,6 +210,20 @@ def test_full_end_to_end_found_first_image_auth_recovery_and_logs(client):
     assert rec_ok.status_code == 200
     assert rec_ok.json()["handoff_pin"] == handoff_pin
     assert client.post(f"/api/matches/{match_id}/questions").status_code == 409
+
+    # Single-use staff PIN redemption
+    redeem_ok = client.post(
+        f"/api/matches/{match_id}/redeem",
+        headers={"X-Staff-Token": TEST_STAFF_TOKEN},
+        json={"pin": handoff_pin, "staff_id": "desk-officer-1"},
+    )
+    assert redeem_ok.status_code == 200
+    assert redeem_ok.json()["redeemed"] is True
+    assert client.post(
+        f"/api/matches/{match_id}/redeem",
+        headers={"X-Staff-Token": TEST_STAFF_TOKEN},
+        json={"pin": handoff_pin, "staff_id": "desk-officer-1"},
+    ).status_code == 409
 
     # 7. Audit logs contain all 5 agents and NEVER leak PIN or secrets
     logs = client.get("/api/audit-logs").json()
