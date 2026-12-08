@@ -2,31 +2,33 @@
 reclaim. (Lost & Found Detective) - FastAPI Application
 """
 
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 import os
 import secrets
 import threading
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
 from fastapi import Body, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import core.config as app_config
 from core.security import (
     SlidingWindowRateLimiter,
     hash_token,
+    is_timestamp_expired,
     sanitize_text,
     validate_email,
     validate_image_upload,
 )
 from db import database as db
 from db.database import (
+    Match,
     approve_manual_review_atomic,
-    create_notification,
     get_item_by_id,
     get_match_by_id,
     get_match_recovery_record,
@@ -49,17 +51,55 @@ from db.database import (
     consume_verification_challenge_atomic,
 )
 from agents.orchestrator import OrchestratorAgent
+from agents.recovery_agent import build_handoff_receipt, notify_match_parties
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
-rate_limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=600, namespace="verify")
-question_rate_limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=600, namespace="questions")
-report_rate_limiter = SlidingWindowRateLimiter(max_attempts=10, window_seconds=600, namespace="report")
+rate_limiter = SlidingWindowRateLimiter(
+    max_attempts=app_config.VERIFY_RATE_LIMIT_ATTEMPTS,
+    window_seconds=app_config.RATE_LIMIT_WINDOW_SECONDS,
+    namespace="verify",
+)
+question_rate_limiter = SlidingWindowRateLimiter(
+    max_attempts=app_config.QUESTIONS_RATE_LIMIT_ATTEMPTS,
+    window_seconds=app_config.RATE_LIMIT_WINDOW_SECONDS,
+    namespace="questions",
+)
+report_rate_limiter = SlidingWindowRateLimiter(
+    max_attempts=app_config.REPORT_RATE_LIMIT_ATTEMPTS,
+    window_seconds=app_config.RATE_LIMIT_WINDOW_SECONDS,
+    namespace="report",
+)
 
 _db_init_lock = threading.Lock()
-_initialized_conn_fn = None
+_initialized_conn_fn: Any = None
+
+
+class QuestionsRequest(BaseModel):
+    """Optional request payload for verification challenge generation."""
+    client_id: Optional[str] = None
+
+
+class VerifyMatchRequest(BaseModel):
+    """Typed request payload for submitting ownership verification answers."""
+    claimant_answers: Optional[Any] = None
+    client_id: Optional[str] = Field(default="anonymous", max_length=120)
+    challenge_token: Optional[str] = Field(default="", max_length=512)
+
+
+class RedeemPinRequest(BaseModel):
+    """Typed request payload for staff recovery PIN redemption."""
+    pin: Optional[str] = Field(default="", max_length=32)
+    staff_id: Optional[str] = Field(default="security-desk", max_length=120)
+
+
+class ManualReviewRequest(BaseModel):
+    """Typed request payload for staff manual review approval or rejection."""
+    decision: Optional[str] = Field(default="", max_length=32)
+    audit_reason: Optional[str] = Field(default="", max_length=1000)
+    staff_id: Optional[str] = Field(default="security-desk", max_length=120)
 
 
 def _ensure_db_ready() -> None:
@@ -78,7 +118,12 @@ def _ensure_db_ready() -> None:
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Ensure DB readiness on API requests and add security headers to all responses."""
 
-    async def dispatch(self, request: Request, call_next):
+    async def dispatch(
+        self,
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        """Initialize DB lazily for API calls and attach baseline HTTP security headers."""
         if request.url.path.startswith("/api/"):
             _ensure_db_ready()
         response = await call_next(request)
@@ -89,8 +134,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Application lifespan - initialize database on startup."""
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Initialize schema and seed baseline cases during application startup."""
     _ensure_db_ready()
     yield
 
@@ -171,14 +216,8 @@ def _parse_claim_tokens(
     return list(dict.fromkeys(tokens))
 
 
-def _require_claim_token_for_match(
-    match_lost_item_id: str,
-    claim_tokens: list[str],
-) -> str:
-    """
-    Strictly require a valid lost-report claim token for verification operations.
-    Anonymous and email-only authorization are rejected.
-    """
+def _require_claim_token_for_match(match_lost_item_id: str, claim_tokens: list[str]) -> str:
+    """Strictly require a valid lost-report claim token for verification operations."""
     if not claim_tokens:
         raise HTTPException(
             status_code=401,
@@ -200,15 +239,65 @@ def _require_claim_token_for_match(
     raise HTTPException(status_code=403, detail="Unauthorized claim token for this match.")
 
 
+def _load_verifiable_match_and_token(
+    match_id: str,
+    authorization: Optional[str],
+    x_claim_token: Optional[str],
+    x_claim_tokens: Optional[str],
+    manual_review_detail: str,
+    locked_detail: str,
+) -> tuple[Match, str]:
+    """Validate match state, competing claims, lockout, and claimant claim token."""
+    match = get_match_by_id(match_id)
+    if not match:
+        raise HTTPException(status_code=404, detail="Match not found")
+
+    if match.status in ("VERIFIED", "RECOVERED"):
+        raise HTTPException(status_code=409, detail="This match has already been verified or recovered.")
+    if match.status == "REJECTED":
+        raise HTTPException(status_code=409, detail="This match has been closed.")
+    if match.status == "MANUAL_REVIEW_REQUIRED":
+        raise HTTPException(status_code=422, detail=manual_review_detail)
+    if has_competing_active_claim(match_id, match.lost_item_id, match.found_item_id):
+        raise HTTPException(
+            status_code=409,
+            detail="This item has already been claimed or recovered in another match.",
+        )
+    if is_match_locked(match_id):
+        raise HTTPException(status_code=429, detail=locked_detail)
+
+    tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens, authorization)
+    matched_claim_token = _require_claim_token_for_match(match.lost_item_id, tokens)
+    return match, matched_claim_token
+
+
+async def _read_optional_image(
+    upload: Optional[UploadFile],
+    error_prefix: str = "",
+) -> tuple[Optional[bytes], Optional[str]]:
+    """Read and validate an optional image upload via structural magic-byte checks."""
+    if not upload or not upload.filename:
+        return None, None
+    content = await upload.read()
+    if not content:
+        return None, None
+    try:
+        mime_type = validate_image_upload(content_type=upload.content_type or "", data=content)
+        return content, mime_type
+    except ValueError as exc:
+        detail = f"{error_prefix}{exc}" if error_prefix else str(exc)
+        raise HTTPException(status_code=400, detail=detail) from exc
+
+
 @app.get("/")
-async def serve_homepage():
-    """Serve the main HTML page."""
+async def serve_homepage() -> FileResponse:
+    """Serve the main single-page web interface."""
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 
 @app.get("/health")
-async def health_check():
-    """Health check endpoint."""
+async def health_check() -> dict[str, str]:
+    """Return service health and active database backend status."""
     return {
         "status": "healthy",
         "service": "lost-found-detective",
@@ -217,27 +306,27 @@ async def health_check():
 
 
 @app.get("/api/items")
-async def get_items(report_type: Optional[str] = None):
+async def get_items(report_type: Optional[str] = None) -> list[dict]:
     """
-    Get public open items.
-    Strictly redacts hidden_verification_facts, confidential_evidence, private_image_b64,
-    embedding_json, handoff_pin, contact_email, claim_token, and raw distinguishing_marks.
+    Return public open items, strictly redacting private evidence, tokens,
+    embeddings, handoff PINs, contact emails, and raw distinguishing marks.
     """
     items = list_open_items(report_type=report_type)
     return [item.model_dump() for item in items]
 
 
 @app.get("/api/matches")
-async def get_matches():
-    """Get all matches enriched with public item summaries in a single batch."""
+async def get_matches() -> list[dict]:
+    """Return all matches enriched with public item summaries in a single batch."""
     return list_matches_with_items()
 
 
 @app.get("/api/audit-logs")
-async def get_audit_logs():
-    """Get latest 25 sanitized audit log entries."""
+async def get_audit_logs() -> list[dict]:
+    """Return latest sanitized agent execution audit log entries."""
     logs = list_audit_logs()
-    return logs[-25:] if len(logs) > 25 else logs
+    recent = logs[-app_config.AUDIT_LOGS_LIMIT:] if len(logs) > app_config.AUDIT_LOGS_LIMIT else logs
+    return [entry.model_dump() for entry in recent]
 
 
 @app.post("/api/reports")
@@ -251,10 +340,10 @@ async def create_report(
     confidential_evidence: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
     private_image: Optional[UploadFile] = File(None),
-):
+) -> dict:
     """
-    Submit a new lost/found report.
-    Validates inputs, verifies real image bytes, rate-limits AI intake, and runs Orchestrator -> Intake -> Matcher.
+    Submit a new lost/found report, validate text and uploaded images, enforce
+    rate limiting, and run the Orchestrator -> Intake -> Matcher pipeline.
     """
     client_ip = _client_key(request)
     if not report_rate_limiter.is_allowed(client_ip, "create_report"):
@@ -263,55 +352,37 @@ async def create_report(
             detail="Too many report submissions from this client. Please wait before submitting again.",
         )
 
-    report_type = sanitize_text(report_type).upper()
-    description = sanitize_text(description)
-    location_zone = sanitize_text(location_zone, max_len=120)
+    clean_type = sanitize_text(report_type).upper()
+    clean_desc = sanitize_text(description)
+    clean_zone = sanitize_text(location_zone, max_len=120)
     try:
         clean_email = validate_email(sanitize_text(contact_email, max_len=254))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     reported_at_clean = sanitize_text(reported_at, max_len=64) if reported_at else None
     conf_clean = sanitize_text(confidential_evidence, max_len=1000) if confidential_evidence else None
 
-    if report_type not in ("LOST", "FOUND"):
-        raise HTTPException(status_code=400, detail=f"Invalid report_type: {report_type}. Must be 'LOST' or 'FOUND'")
-
-    if not description or len(description) < 5:
+    if clean_type not in ("LOST", "FOUND"):
+        raise HTTPException(status_code=400, detail=f"Invalid report_type: {clean_type}. Must be 'LOST' or 'FOUND'")
+    if not clean_desc or len(clean_desc) < 5:
         raise HTTPException(status_code=400, detail="A description of at least 5 characters is required.")
-
-    if not location_zone:
+    if not clean_zone:
         raise HTTPException(status_code=400, detail="Location zone is required.")
 
-    image_bytes = None
-    mime_type = None
-    if image and image.filename:
-        content = await image.read()
-        if content:
-            try:
-                mime_type = validate_image_upload(content_type=image.content_type or "", data=content)
-            except ValueError as e:
-                raise HTTPException(status_code=400, detail=str(e))
-            image_bytes = content
-
-    private_image_bytes = None
-    private_mime_type = None
-    if private_image and private_image.filename:
-        priv_content = await private_image.read()
-        if priv_content:
-            try:
-                private_mime_type = validate_image_upload(content_type=private_image.content_type or "", data=priv_content)
-            except ValueError as e:
-                raise HTTPException(status_code=400, detail=f"Private evidence photo invalid: {e}")
-            private_image_bytes = priv_content
+    image_bytes, mime_type = await _read_optional_image(image)
+    private_image_bytes, private_mime_type = await _read_optional_image(
+        private_image,
+        error_prefix="Private evidence photo invalid: ",
+    )
 
     report_rate_limiter.record_attempt(client_ip, "create_report")
 
     orchestrator = OrchestratorAgent()
     result = await orchestrator.process_new_report(
-        report_type=report_type,
-        description=description,
-        location_zone=location_zone,
+        report_type=clean_type,
+        description=clean_desc,
+        location_zone=clean_zone,
         contact_email=clean_email,
         image_bytes=image_bytes,
         mime_type=mime_type,
@@ -352,44 +423,30 @@ async def create_report(
 async def get_verification_questions(
     match_id: str,
     request: Request,
-    body: Optional[dict] = Body(None),
+    body: Optional[QuestionsRequest] = Body(None),
     authorization: Optional[str] = Header(None),
     x_claim_token: Optional[str] = Header(None),
     x_claim_tokens: Optional[str] = Header(None),
-):
+) -> dict:
     """
     Generate and persist 3 privacy-safe verification questions from private finder clues.
-    Requires a valid lost-report claim token and rate-limits question generation.
+    Requires a valid lost-report claim token and rate-limits challenge creation.
     """
-    match = get_match_by_id(match_id)
-    if not match:
-        raise HTTPException(status_code=404, detail="Match not found")
-
-    if match.status in ("VERIFIED", "RECOVERED"):
-        raise HTTPException(status_code=409, detail="This match has already been verified or recovered.")
-    if match.status == "REJECTED":
-        raise HTTPException(status_code=409, detail="This match has been closed.")
-    if match.status == "MANUAL_REVIEW_REQUIRED":
-        raise HTTPException(
-            status_code=422,
-            detail="Insufficient private finder evidence for automated questions. Manual desk review required.",
-        )
-    if has_competing_active_claim(match_id, match.lost_item_id, match.found_item_id):
-        raise HTTPException(
-            status_code=409,
-            detail="This item has already been claimed or recovered in another match.",
-        )
-
-    if is_match_locked(match_id):
-        raise HTTPException(status_code=429, detail="Verification locked due to repeated failed attempts.")
-
-    tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens, authorization)
-    matched_claim_token = _require_claim_token_for_match(match.lost_item_id, tokens)
+    _ = body
+    _, matched_claim_token = _load_verifiable_match_and_token(
+        match_id=match_id,
+        authorization=authorization,
+        x_claim_token=x_claim_token,
+        x_claim_tokens=x_claim_tokens,
+        manual_review_detail="Insufficient private finder evidence for automated questions. Manual desk review required.",
+        locked_detail="Verification locked due to repeated failed attempts.",
+    )
 
     client_ip = _client_key(request)
-    if not question_rate_limiter.is_allowed(f"{client_ip}:{hash_token(matched_claim_token)[:12]}", match_id):
+    rate_scope = f"{client_ip}:{hash_token(matched_claim_token)[:12]}"
+    if not question_rate_limiter.is_allowed(rate_scope, match_id):
         raise HTTPException(status_code=429, detail="Too many verification challenge requests. Please wait.")
-    question_rate_limiter.record_attempt(f"{client_ip}:{hash_token(matched_claim_token)[:12]}", match_id)
+    question_rate_limiter.record_attempt(rate_scope, match_id)
 
     orchestrator = OrchestratorAgent()
     result = await orchestrator.generate_verification_challenge(match_id, matched_claim_token)
@@ -408,55 +465,33 @@ async def get_verification_questions(
 @app.post("/api/matches/{match_id}/verify")
 async def verify_match(
     match_id: str,
-    body: dict = Body(...),
+    body: VerifyMatchRequest = Body(...),
     authorization: Optional[str] = Header(None),
     x_claim_token: Optional[str] = Header(None),
     x_claim_tokens: Optional[str] = Header(None),
-):
+) -> dict:
     """
-    Verify ownership against a match.
-    Strictly requires a valid lost-report claim token AND an active, unexpired,
-    claimant-bound, match-bound, single-use challenge_token.
+    Verify ownership against a match using a valid lost-report claim token and an
+    active, claimant-bound, match-bound, single-use challenge_token.
     """
-    claimant_answers = body.get("claimant_answers")
-    client_id = sanitize_text(str(body.get("client_id", "anonymous"))) or "anonymous"
-    challenge_token = str(body.get("challenge_token") or "").strip()
+    _, matched_claim_token = _load_verifiable_match_and_token(
+        match_id=match_id,
+        authorization=authorization,
+        x_claim_token=x_claim_token,
+        x_claim_tokens=x_claim_tokens,
+        manual_review_detail="Insufficient private finder evidence. This match requires manual staff review.",
+        locked_detail="Verification for this match is locked due to repeated failed attempts.",
+    )
 
-    match = get_match_by_id(match_id)
-    if not match:
-        raise HTTPException(status_code=404, detail="Match not found")
-
-    if match.status in ("VERIFIED", "RECOVERED"):
-        raise HTTPException(status_code=409, detail="This match has already been verified or recovered.")
-    if match.status == "REJECTED":
-        raise HTTPException(status_code=409, detail="This match has been closed.")
-    if match.status == "MANUAL_REVIEW_REQUIRED":
-        raise HTTPException(
-            status_code=422,
-            detail="Insufficient private finder evidence. This match requires manual staff review.",
-        )
-    if has_competing_active_claim(match_id, match.lost_item_id, match.found_item_id):
-        raise HTTPException(
-            status_code=409,
-            detail="This item has already been claimed or recovered in another match.",
-        )
-
-    if is_match_locked(match_id):
-        raise HTTPException(
-            status_code=429,
-            detail="Verification for this match is locked due to repeated failed attempts.",
-        )
-
-    tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens, authorization)
-    matched_claim_token = _require_claim_token_for_match(match.lost_item_id, tokens)
+    claimant_answers = body.claimant_answers
+    client_id = sanitize_text(str(body.client_id or "anonymous")) or "anonymous"
+    challenge_token = (body.challenge_token or "").strip()
 
     if not challenge_token:
         raise HTTPException(status_code=401, detail="A valid challenge_token is required.")
-
     if not isinstance(claimant_answers, list) or len(claimant_answers) < 2:
         raise HTTPException(status_code=400, detail="Claimant answers must be provided for all verification questions.")
 
-    # Enforce per-claimant and per-client rate limiting before consuming challenge
     rate_key = f"{client_id}:{hash_token(matched_claim_token)[:12]}"
     if not rate_limiter.is_allowed(rate_key, match_id):
         raise HTTPException(
@@ -464,7 +499,6 @@ async def verify_match(
             detail="Too many verification attempts. Please try again later.",
         )
 
-    # Atomically validate & consume challenge token (prevents concurrent replay)
     chal_status, _, chal_err = consume_verification_challenge_atomic(
         match_id=match_id,
         challenge_token=challenge_token,
@@ -474,29 +508,28 @@ async def verify_match(
         raise HTTPException(status_code=chal_status, detail=chal_err)
 
     rate_limiter.record_attempt(rate_key, match_id)
-
     sanitized_answers = [sanitize_text(str(ans), max_len=400) for ans in claimant_answers]
 
     orchestrator = OrchestratorAgent()
     result = await orchestrator.process_verification(match_id, sanitized_answers)
-
     if "error" in result:
         raise HTTPException(status_code=result.get("error_code", 502), detail=result["error"])
 
     if not result.get("verified", False):
-        increment_match_failed_attempts(match_id)
+        increment_match_failed_attempts(
+            match_id,
+            max_total_attempts=app_config.MAX_FAILED_VERIFICATION_ATTEMPTS,
+        )
 
-    response_data = {
+    response_data: dict[str, Any] = {
         "verified": result.get("verified", False),
         "score": result.get("score", 0),
         "audit_reason": result.get("audit_reason", ""),
         "questions": result.get("questions", []),
         "trace": result.get("trace", []),
     }
-
     if result.get("handoff"):
         response_data["handoff"] = result["handoff"]
-
     return response_data
 
 
@@ -507,11 +540,10 @@ async def get_match_recovery(
     x_recovery_token: Optional[str] = Header(None),
     x_claim_token: Optional[str] = Header(None),
     x_claim_tokens: Optional[str] = Header(None),
-):
+) -> dict:
     """
-    Retrieve the handoff PIN and pickup instructions for a verified match.
-    Requires a valid recovery_token or the lost item's claim_token.
-    Omit PIN once redeemed or expired.
+    Retrieve handoff PIN and pickup instructions for a verified match when
+    authorized by recovery_token or the lost item's claim_token.
     """
     provided_recovery = (x_recovery_token or _extract_bearer(authorization) or "").strip()
     claim_tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens)
@@ -526,12 +558,10 @@ async def get_match_recovery(
     expected_recovery = (match.get("recovery_token") or "").strip()
     lost_claim_token = ((rec.get("lost_item") or {}).get("claim_token") or "").strip()
 
-    authorized = False
-    if provided_recovery and expected_recovery and secrets.compare_digest(provided_recovery, expected_recovery):
-        authorized = True
-    elif lost_claim_token and any(secrets.compare_digest(t, lost_claim_token) for t in claim_tokens):
-        authorized = True
-
+    authorized = bool(
+        (provided_recovery and expected_recovery and secrets.compare_digest(provided_recovery, expected_recovery))
+        or (lost_claim_token and any(secrets.compare_digest(t, lost_claim_token) for t in claim_tokens))
+    )
     if not authorized:
         raise HTTPException(status_code=403, detail="Unauthorized access to recovery PIN.")
 
@@ -540,15 +570,7 @@ async def get_match_recovery(
 
     pin_redeemed = bool(match.get("pin_redeemed")) or match.get("status") == "RECOVERED"
     expires_at = match.get("pin_expires_at")
-    expired = False
-    if expires_at:
-        try:
-            exp_dt = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
-            if exp_dt.tzinfo is None:
-                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
-            expired = datetime.now(timezone.utc) > exp_dt
-        except ValueError:
-            expired = False
+    expired = is_timestamp_expired(expires_at)
 
     found_item = rec.get("found_item") or {}
     return {
@@ -557,7 +579,7 @@ async def get_match_recovery(
         "pin_expires_at": expires_at,
         "pin_redeemed": pin_redeemed,
         "pin_expired": expired,
-        "pickup_desk": "Main Campus Security & Lost-Found Desk (Block A)",
+        "pickup_desk": app_config.PICKUP_DESK,
         "status": match.get("status"),
     }
 
@@ -565,18 +587,18 @@ async def get_match_recovery(
 @app.post("/api/matches/{match_id}/redeem")
 async def redeem_recovery_pin(
     match_id: str,
-    body: dict = Body(...),
+    body: RedeemPinRequest = Body(...),
     authorization: Optional[str] = Header(None),
     x_staff_token: Optional[str] = Header(None),
-):
+) -> dict:
     """
-    Atomic, single-use, expiry-checked recovery PIN redemption by authorized campus staff.
-    Confirms physical handover, prevents duplicate redemption, and marks both items + match RECOVERED.
+    Atomically redeem a verified match's single-use PIN as Security Desk staff
+    and mark both items and the match as RECOVERED.
     """
     _require_staff_token(x_staff_token, authorization)
 
-    submitted_pin = sanitize_text(str(body.get("pin", ""))).strip()
-    staff_id = sanitize_text(str(body.get("staff_id", "security-desk"))).strip() or "security-desk"
+    submitted_pin = sanitize_text(str(body.pin or "")).strip()
+    staff_id = sanitize_text(str(body.staff_id or "security-desk")).strip() or "security-desk"
     if not submitted_pin:
         raise HTTPException(status_code=400, detail="6-digit recovery PIN is required.")
 
@@ -589,17 +611,8 @@ async def redeem_recovery_pin(
         raise HTTPException(status_code=409, detail="Recovery PIN has already been redeemed.")
     if match.get("status") != "VERIFIED":
         raise HTTPException(status_code=409, detail="Match is not verified for PIN redemption.")
-
-    expires_at = match.get("pin_expires_at")
-    if expires_at:
-        try:
-            exp_dt = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
-            if exp_dt.tzinfo is None:
-                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
-            if datetime.now(timezone.utc) > exp_dt:
-                raise HTTPException(status_code=410, detail="Recovery PIN has expired.")
-        except ValueError:
-            pass
+    if is_timestamp_expired(match.get("pin_expires_at")):
+        raise HTTPException(status_code=410, detail="Recovery PIN has expired.")
 
     expected_pin = ((rec.get("found_item") or {}).get("handoff_pin") or "").strip()
     if not expected_pin or not secrets.compare_digest(submitted_pin, expected_pin):
@@ -611,22 +624,17 @@ async def redeem_recovery_pin(
 
     lost_row = get_item_by_id(match["lost_item_id"])
     found_row = get_item_by_id(match["found_item_id"])
-    if lost_row and lost_row["contact_email"]:
-        create_notification(
-            recipient_email=lost_row["contact_email"],
-            item_id=lost_row["id"],
-            match_id=match_id,
-            title="Recovery completed",
-            message=f"Physical handover confirmed for '{lost_row['item_name']}' at the Security Desk.",
-        )
-    if found_row and found_row["contact_email"]:
-        create_notification(
-            recipient_email=found_row["contact_email"],
-            item_id=found_row["id"],
-            match_id=match_id,
-            title="Item returned to owner",
-            message=f"Your found report '{found_row['item_name']}' has been marked RECOVERED after PIN redemption.",
-        )
+    lost_dict = dict(lost_row) if lost_row else None
+    found_dict = dict(found_row) if found_row else None
+    notify_match_parties(
+        lost_item=lost_dict,
+        found_item=found_dict,
+        match_id=match_id,
+        lost_title="Recovery completed",
+        lost_message=f"Physical handover confirmed for '{lost_dict['item_name']}' at the Security Desk." if lost_dict else "",
+        found_title="Item returned to owner",
+        found_message=f"Your found report '{found_dict['item_name']}' has been marked RECOVERED after PIN redemption." if found_dict else "",
+    )
 
     log_agent_event(match_id, "RecoveryAgent", "redeem_pin", 1, status="SUCCESS", detail="PIN redeemed atomically; handover confirmed")
     log_agent_event(match_id, "OrchestratorAgent", "complete_recovery", 1, status="SUCCESS", detail="Match and items marked RECOVERED")
@@ -644,11 +652,8 @@ async def redeem_recovery_pin(
 async def get_staff_desk(
     authorization: Optional[str] = Header(None),
     x_staff_token: Optional[str] = Header(None),
-):
-    """
-    Authenticated Security Desk view returning pending claims, manual review queue,
-    verified pickups, and recovered items (strictly excluding PINs, tokens, and private evidence).
-    """
+) -> dict:
+    """Return authenticated Security Desk queue counts and sanitized match records."""
     _require_staff_token(x_staff_token, authorization)
     matches = list_staff_desk_matches()
     counts = {
@@ -664,19 +669,19 @@ async def get_staff_desk(
 @app.post("/api/matches/{match_id}/manual-review")
 async def manual_review_match(
     match_id: str,
-    body: dict = Body(...),
+    body: ManualReviewRequest = Body(...),
     authorization: Optional[str] = Header(None),
     x_staff_token: Optional[str] = Header(None),
-):
+) -> dict:
     """
-    Authorized staff approval or rejection for insufficient-evidence or pending matches
+    Approve or reject insufficient-evidence or pending matches as authorized staff
     with a mandatory audit reason. Never auto-approves insufficient evidence.
     """
     _require_staff_token(x_staff_token, authorization)
 
-    decision = sanitize_text(str(body.get("decision", ""))).upper().strip()
-    audit_reason = sanitize_text(str(body.get("audit_reason", "")), max_len=500).strip()
-    staff_id = sanitize_text(str(body.get("staff_id", "security-desk"))).strip() or "security-desk"
+    decision = sanitize_text(str(body.decision or "")).upper().strip()
+    audit_reason = sanitize_text(str(body.audit_reason or ""), max_len=500).strip()
+    staff_id = sanitize_text(str(body.staff_id or "security-desk")).strip() or "security-desk"
 
     if decision not in ("APPROVE", "REJECT"):
         raise HTTPException(status_code=400, detail="Decision must be 'APPROVE' or 'REJECT'.")
@@ -686,7 +691,6 @@ async def manual_review_match(
     match = get_match_by_id(match_id)
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
-
     if match.status not in ("MANUAL_REVIEW_REQUIRED", "PENDING_VERIFICATION"):
         raise HTTPException(status_code=409, detail=f"Cannot manually review match in status '{match.status}'.")
 
@@ -699,7 +703,6 @@ async def manual_review_match(
     found_item = dict(found_row)
 
     if decision == "APPROVE":
-        from datetime import timedelta
         handoff_pin = str(secrets.randbelow(900000) + 100000)
         recovery_token = secrets.token_urlsafe(24)
         pin_expires_at = (datetime.now(timezone.utc) + timedelta(hours=app_config.PIN_TTL_HOURS)).isoformat()
@@ -715,34 +718,22 @@ async def manual_review_match(
         if app_status != 200:
             raise HTTPException(status_code=app_status, detail=app_err)
 
-        pickup_desk = "Main Campus Security & Lost-Found Desk (Block A)"
-        handoff = {
-            "match_id": match_id,
-            "handoff_pin": handoff_pin,
-            "recovery_token": recovery_token,
-            "pin_expires_at": pin_expires_at,
-            "pin_redeemed": False,
-            "pickup_desk": pickup_desk,
-            "notification_dispatched": True,
-            "message": f"Recovery authorized. Present your single-use 6-digit PIN at {pickup_desk} within {app_config.PIN_TTL_HOURS} hours.",
-        }
-
-        if lost_item.get("contact_email"):
-            create_notification(
-                recipient_email=lost_item["contact_email"],
-                item_id=lost_item["id"],
-                match_id=match_id,
-                title="Manual review approved — ready for pickup",
-                message=f"Security Desk approved claim for '{lost_item['item_name']}'. Check your recovery receipt for pickup PIN.",
-            )
-        if found_item.get("contact_email"):
-            create_notification(
-                recipient_email=found_item["contact_email"],
-                item_id=found_item["id"],
-                match_id=match_id,
-                title="Manual review approved",
-                message=f"Security Desk approved claimant verification for '{found_item['item_name']}'.",
-            )
+        dispatched = notify_match_parties(
+            lost_item=lost_item,
+            found_item=found_item,
+            match_id=match_id,
+            lost_title="Manual review approved — ready for pickup",
+            lost_message=f"Security Desk approved claim for '{lost_item['item_name']}'. Check your recovery receipt for pickup PIN.",
+            found_title="Manual review approved",
+            found_message=f"Security Desk approved claimant verification for '{found_item['item_name']}'.",
+        )
+        handoff = build_handoff_receipt(
+            match_id=match_id,
+            handoff_pin=handoff_pin,
+            recovery_token=recovery_token,
+            pin_expires_at=pin_expires_at,
+            notification_dispatched=dispatched,
+        )
 
         log_agent_event(match_id, "VerificationAgent", "manual_review_approve", 1, status="SUCCESS", detail=f"Approved by {staff_id}")
         log_agent_event(match_id, "RecoveryAgent", "initiate_handoff", 1, status="SUCCESS", detail="Issued PIN after manual staff approval")
@@ -758,24 +749,16 @@ async def manual_review_match(
             "handoff": handoff,
         }
 
-    # REJECT
     reviewed_at = record_manual_review_decision(match_id, "REJECTED", audit_reason, staff_id)
-    if lost_item.get("contact_email"):
-        create_notification(
-            recipient_email=lost_item["contact_email"],
-            item_id=lost_item["id"],
-            match_id=match_id,
-            title="Manual review rejected",
-            message=f"Security Desk declined match claim for '{lost_item['item_name']}': {audit_reason}",
-        )
-    if found_item.get("contact_email"):
-        create_notification(
-            recipient_email=found_item["contact_email"],
-            item_id=found_item["id"],
-            match_id=match_id,
-            title="Match claim declined",
-            message=f"Security Desk declined a claim on '{found_item['item_name']}'. Item remains open for valid owner.",
-        )
+    notify_match_parties(
+        lost_item=lost_item,
+        found_item=found_item,
+        match_id=match_id,
+        lost_title="Manual review rejected",
+        lost_message=f"Security Desk declined match claim for '{lost_item['item_name']}': {audit_reason}",
+        found_title="Match claim declined",
+        found_message=f"Security Desk declined a claim on '{found_item['item_name']}'. Item remains open for valid owner.",
+    )
 
     log_agent_event(match_id, "VerificationAgent", "manual_review_reject", 1, status="FAILED", detail=f"Rejected by {staff_id}")
     log_agent_event(match_id, "OrchestratorAgent", "complete_manual_review", 1, status="SUCCESS", detail="Manual review rejected")
@@ -794,10 +777,8 @@ async def manual_review_match(
 async def get_notifications(
     x_claim_token: Optional[str] = Header(None),
     x_claim_tokens: Optional[str] = Header(None),
-):
-    """
-    Get scoped in-app notifications belonging strictly to the caller's submitted reports.
-    """
+) -> list[dict]:
+    """Return in-app notifications scoped strictly to items owned by caller claim tokens."""
     tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens)
     if not tokens:
         raise HTTPException(status_code=401, detail="Claim token required to fetch user notifications.")
@@ -809,13 +790,12 @@ async def read_notification(
     notification_id: str,
     x_claim_token: Optional[str] = Header(None),
     x_claim_tokens: Optional[str] = Header(None),
-):
-    """Mark a scoped notification as read if owned by the caller."""
+) -> dict[str, str]:
+    """Mark a scoped notification as read when authorized by caller claim tokens."""
     tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens)
     if not tokens:
         raise HTTPException(status_code=401, detail="Claim token required.")
-    updated = mark_notification_read(notification_id, tokens)
-    if not updated:
+    if not mark_notification_read(notification_id, tokens):
         raise HTTPException(status_code=404, detail="Notification not found or not authorized.")
     return {"status": "read", "id": notification_id}
 
@@ -824,8 +804,8 @@ async def read_notification(
 async def run_demo(
     authorization: Optional[str] = Header(None),
     x_admin_token: Optional[str] = Header(None),
-):
-    """Protected endpoint to run an end-to-end sample scenario matching the seeded MacBook Air M2 Sleeve."""
+) -> dict:
+    """Run an end-to-end sample scenario matching the seeded MacBook Air M2 Sleeve."""
     _require_admin_token(x_admin_token, authorization)
 
     now = datetime.now(timezone.utc).isoformat()
@@ -850,7 +830,6 @@ async def run_demo(
         reported_at=now,
         confidential_evidence=demo_conf,
     )
-
     if "error" in result:
         raise HTTPException(status_code=result.get("error_code", 502), detail=result["error"])
 
@@ -883,8 +862,8 @@ async def run_demo(
 async def reset_demo(
     authorization: Optional[str] = Header(None),
     x_admin_token: Optional[str] = Header(None),
-):
-    """Protected endpoint to reset database back to the clean 4 baseline seeded items."""
+) -> dict[str, str]:
+    """Reset the database back to the clean 4 baseline seeded campus cases."""
     _require_admin_token(x_admin_token, authorization)
 
     init_db()

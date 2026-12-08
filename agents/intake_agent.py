@@ -5,8 +5,14 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from core.config import MAX_PRIVATE_FACTS
 from core.gemini_client import GeminiService
-from core.security import filter_genuinely_private_facts, redact_private_clues, wrap_untrusted_text
+from core.security import (
+    filter_genuinely_private_facts,
+    parse_iso_utc,
+    redact_private_clues,
+    wrap_untrusted_text,
+)
 
 
 class IntakeExtraction(BaseModel):
@@ -32,18 +38,8 @@ class IntakeAgent:
     @staticmethod
     def _normalize_reported_at(reported_at: Optional[str]) -> str:
         """Normalize user-supplied date/time string to ISO-8601 UTC."""
-        if not reported_at or not reported_at.strip():
-            return datetime.now(timezone.utc).isoformat()
-        raw = reported_at.strip()
-        try:
-            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-            else:
-                parsed = parsed.astimezone(timezone.utc)
-            return parsed.isoformat()
-        except ValueError:
-            return datetime.now(timezone.utc).isoformat()
+        parsed = parse_iso_utc(reported_at)
+        return parsed.isoformat() if parsed else datetime.now(timezone.utc).isoformat()
 
     async def process(
         self,
@@ -113,7 +109,7 @@ class IntakeAgent:
                 extraction.primary_color,
                 safe_public_summary,
             ],
-        )[:3]
+        )[:MAX_PRIVATE_FACTS]
 
         semantic_text = (
             f"{extraction.item_name} {extraction.category} {extraction.brand} "

@@ -1,11 +1,17 @@
-import base64
 import re
 from typing import Optional
 
 from pydantic import BaseModel
 
+from core.config import (
+    MAX_PRIVATE_FACTS,
+    MIN_PRIVATE_FACTS,
+    VERIFICATION_MIN_MATCHED_QUESTIONS,
+    VERIFICATION_PASS_SCORE,
+)
 from core.gemini_client import GeminiService
 from core.security import (
+    decode_base64_image,
     filter_genuinely_private_facts,
     redact_private_clues,
     wrap_untrusted_text,
@@ -77,14 +83,8 @@ class VerificationAgent:
 
     @staticmethod
     def _decode_private_image(found_item: dict) -> Optional[bytes]:
-        b64 = found_item.get("private_image_b64")
-        if not b64:
-            return None
-        try:
-            raw = b64.split(",", 1)[1] if "," in b64 else b64
-            return base64.b64decode(raw)
-        except Exception:
-            return None
+        """Decode optional finder private evidence photo from base64."""
+        return decode_base64_image(found_item.get("private_image_b64"))
 
     @staticmethod
     def _asks_about_public_attribute(question: str, found_item: dict) -> bool:
@@ -111,7 +111,7 @@ class VerificationAgent:
         """
         private_facts = self.get_private_evidence(found_item)
         priv_img = self._decode_private_image(found_item)
-        if len(private_facts) < 2 and not priv_img:
+        if len(private_facts) < MIN_PRIVATE_FACTS and not priv_img:
             raise InsufficientEvidenceError(
                 "Insufficient private finder evidence for automated ownership verification. Manual desk review required."
             )
@@ -150,13 +150,13 @@ class VerificationAgent:
 
         questions = [q.strip() for q in (result.questions or []) if q and q.strip()]
         questions = [redact_private_clues(q, private_facts) for q in questions]
-        valid_questions = [q for q in questions if not self._asks_about_public_attribute(q, found_item)][:3]
+        valid_questions = [q for q in questions if not self._asks_about_public_attribute(q, found_item)][:MAX_PRIVATE_FACTS]
 
-        if len(valid_questions) < 2:
+        if len(valid_questions) < MIN_PRIVATE_FACTS:
             raise InsufficientEvidenceError(
                 "Generated questions lacked enough non-public specificity. Manual desk review required."
             )
-        while len(valid_questions) < 3:
+        while len(valid_questions) < MAX_PRIVATE_FACTS:
             valid_questions.append(
                 "Describe an additional non-public internal detail, accessory, or personalized marking on this item."
             )
@@ -184,13 +184,13 @@ class VerificationAgent:
         """
         private_facts = self.get_private_evidence(found_item)
         priv_img = self._decode_private_image(found_item)
-        if len(private_facts) < 2 and not priv_img:
+        if len(private_facts) < MIN_PRIVATE_FACTS and not priv_img:
             raise InsufficientEvidenceError(
                 "Insufficient private finder evidence for automated ownership verification. Manual desk review required."
             )
 
-        num_q = min(3, len(questions))
-        if num_q < 2:
+        num_q = min(MAX_PRIVATE_FACTS, len(questions))
+        if num_q < MIN_PRIVATE_FACTS:
             raise InsufficientEvidenceError("Insufficient verification questions.")
 
         wrapped_answers = "\n".join(
@@ -243,7 +243,7 @@ class VerificationAgent:
         matched_count = len(matched_qs)
 
         server_score = round((matched_count / num_q) * 100)
-        is_verified = matched_count >= 2 and server_score >= 67
+        is_verified = matched_count >= VERIFICATION_MIN_MATCHED_QUESTIONS and server_score >= VERIFICATION_PASS_SCORE
 
         matched_label = ", ".join(f"Q{i}" for i in matched_qs) if matched_qs else "none"
         failed_label = ", ".join(f"Q{i}" for i in failed_qs) if failed_qs else "none"

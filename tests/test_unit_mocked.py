@@ -13,22 +13,30 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agents.intake_agent import IntakeExtraction
-from agents.matcher_agent import MatchEvaluation
+from agents.matcher_agent import DetectiveMatcherAgent, MatchEvaluation
+from agents.orchestrator import OrchestratorAgent
+from agents.recovery_agent import build_handoff_receipt
 from agents.verifier_agent import (
     ChallengeQuestions,
+    InsufficientEvidenceError,
     PerQuestionVerification,
     QuestionVerdict,
 )
-from core.gemini_client import GeminiService
+import core.config as app_config
+from core.gemini_client import GeminiRateLimitError, GeminiService, GeminiServiceError
 from core.security import (
+    decode_base64_image,
     filter_genuinely_private_facts,
+    is_timestamp_expired,
+    parse_iso_utc,
     redact_private_clues,
+    safe_json_list,
     SlidingWindowRateLimiter,
     validate_image_upload,
     wrap_untrusted_text,
 )
 from db import database as db
-from main import app, question_rate_limiter, rate_limiter, report_rate_limiter
+from main import app, report_rate_limiter
 
 
 ADMIN_TOKEN = "offline-admin-token"
@@ -906,3 +914,98 @@ def test_vercel_asgi_entrypoint_serves_ui_and_health(mocked_client):
     home = mocked_client.get("/")
     assert home.status_code == 200
     assert "reclaim." in home.text
+
+
+def test_refactored_security_and_gemini_helpers():
+    assert safe_json_list('["a", "b"]') == ["a", "b"]
+    assert safe_json_list("not-json") == []
+    assert safe_json_list([1, 2]) == [1, 2]
+
+    b64_uri = f"data:image/png;base64,{base64.b64encode(PNG_BYTES).decode()}"
+    assert decode_base64_image(b64_uri) == PNG_BYTES
+    assert decode_base64_image("!!!invalid-b64!!!") is None
+
+    utc_dt = parse_iso_utc("2026-01-01T12:00:00Z")
+    assert utc_dt is not None and utc_dt.tzinfo == timezone.utc
+    assert is_timestamp_expired((datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()) is True
+    assert is_timestamp_expired((datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()) is False
+
+    parts = GeminiService._build_multimodal_parts(
+        prompt="Inspect item",
+        image_bytes=PNG_BYTES,
+        mime_type="image/png",
+        extra_images=[(PNG_BYTES, "image/png")],
+    )
+    assert len(parts) == 3
+
+    class FakeResp:
+        text = '{"questions": ["Q1?", "Q2?", "Q3?"]}'
+
+    parsed = GeminiService._parse_structured_response(FakeResp(), ChallengeQuestions)
+    assert parsed.questions == ["Q1?", "Q2?", "Q3?"]
+
+
+def test_refactored_matcher_orchestrator_and_handoff_helpers():
+    matcher = DetectiveMatcherAgent(GeminiService(api_key=""))
+    target = {
+        "id": "lost-1",
+        "report_type": "LOST",
+        "item_name": "Sony Headphones",
+        "category": "Electronics",
+        "brand": "Sony",
+        "primary_color": "Black",
+        "public_summary": "Lost black Sony headphones",
+        "distinguishing_marks": "scuff",
+        "location_zone": "Central Library",
+        "reported_at": datetime.now(timezone.utc).isoformat(),
+        "embedding": [0.1, 0.2, 0.3],
+    }
+    rows = [
+        {
+            "id": "found-near",
+            "report_type": "FOUND",
+            "item_name": "Sony Headphones",
+            "category": "Electronics",
+            "brand": "Sony",
+            "primary_color": "Black",
+            "public_summary": "Found black Sony headphones",
+            "distinguishing_marks": "scuff",
+            "location_zone": "Central Library",
+            "reported_at": datetime.now(timezone.utc).isoformat(),
+            "status": "OPEN",
+            "contact_email": "finder@campus.edu",
+            "image_b64": None,
+            "hidden_verification_facts": '["Astronaut sticker"]',
+            "embedding_json": "[0.1, 0.2, 0.3]",
+        },
+        {
+            "id": "found-far",
+            "report_type": "FOUND",
+            "item_name": "Red Bottle",
+            "category": "Accessories",
+            "brand": "Hydro",
+            "primary_color": "Red",
+            "public_summary": "Red bottle",
+            "distinguishing_marks": "",
+            "location_zone": "Gym",
+            "reported_at": datetime.now(timezone.utc).isoformat(),
+            "status": "OPEN",
+            "contact_email": "other@campus.edu",
+            "image_b64": None,
+            "hidden_verification_facts": "[]",
+            "embedding_json": "[0.9, 0.0, 0.0]",
+        },
+    ]
+    ranked = matcher._rank_top_candidates(target, rows)
+    assert ranked[0]["candidate"]["id"] == "found-near"
+    assert ranked[0]["score"] > 0.8
+
+    orch = OrchestratorAgent()
+    assert orch._handle_agent_error("VerificationAgent", "verify", 0.0, GeminiRateLimitError("slow down"))["error_code"] == 429
+    assert orch._handle_agent_error("IntakeAgent", "extract", 0.0, GeminiServiceError("upstream"))["error_code"] == 502
+    assert orch._handle_agent_error("VerificationAgent", "gen", 0.0, InsufficientEvidenceError("need clues"))["error_code"] == 422
+
+    receipt = build_handoff_receipt("m1", "123456", "tok", "2026-01-01T00:00:00Z")
+    assert receipt["pickup_desk"] == app_config.PICKUP_DESK
+    assert receipt["handoff_pin"] == "123456"
+    assert receipt["pin_redeemed"] is False

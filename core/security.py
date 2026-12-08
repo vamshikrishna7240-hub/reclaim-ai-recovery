@@ -1,12 +1,20 @@
+import base64
+import binascii
+from datetime import datetime, timezone
 import hashlib
 import html
+import json
+import logging
 import re
+import sqlite3
 import struct
 import time
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 import zlib
-from typing import Dict, Iterable, List, Optional, Tuple
 
 from core.config import ALLOWED_MIME_TYPES, MAX_IMAGE_BYTES
+
+logger = logging.getLogger(__name__)
 
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -239,6 +247,53 @@ def redact_private_clues(text: str, hidden_facts: Iterable[str]) -> str:
     return sanitized
 
 
+def safe_json_list(raw: Any) -> list:
+    """Safely parse a JSON-encoded list or return a shallow list copy."""
+    if isinstance(raw, list):
+        return list(raw)
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, list) else []
+    except (TypeError, json.JSONDecodeError) as exc:
+        logger.warning("Ignoring malformed JSON list payload: %s", type(exc).__name__)
+        return []
+
+
+def decode_base64_image(b64_str: Optional[str]) -> Optional[bytes]:
+    """Decode an optional raw or data-URI base64 image string safely."""
+    if not b64_str:
+        return None
+    try:
+        raw = b64_str.split(",", 1)[1] if "," in b64_str else b64_str
+        return base64.b64decode(raw)
+    except (ValueError, binascii.Error, TypeError) as exc:
+        logger.warning("Failed to decode base64 image payload: %s", type(exc).__name__)
+        return None
+
+
+def parse_iso_utc(ts: Optional[str]) -> Optional[datetime]:
+    """Parse an ISO-8601 timestamp string and normalize it to UTC."""
+    if not ts or not str(ts).strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(str(ts).strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def is_timestamp_expired(ts: Optional[str]) -> bool:
+    """Return True if the ISO-8601 timestamp is valid and earlier than current UTC time."""
+    dt = parse_iso_utc(ts)
+    if dt is None:
+        return False
+    return datetime.now(timezone.utc) > dt
+
+
 def filter_genuinely_private_facts(
     hidden_facts: Iterable[str],
     public_fields: Iterable[str],
@@ -306,7 +361,8 @@ class SlidingWindowRateLimiter:
                 window_seconds=self.window_seconds,
                 record=record,
             )
-        except Exception:
+        except (sqlite3.Error, ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Persistent rate limiter fell back to memory (%s)", type(exc).__name__)
             return None
 
     def is_allowed(self, client_id: str, item_id: str) -> bool:
@@ -352,5 +408,5 @@ class SlidingWindowRateLimiter:
             from db.database import clear_rate_limits
 
             clear_rate_limits(f"{self.namespace}:")
-        except Exception:
-            pass
+        except (sqlite3.Error, ImportError, OSError, RuntimeError, ValueError) as exc:
+            logger.warning("Skipped persisted rate-limit cleanup (%s)", type(exc).__name__)
