@@ -2,7 +2,7 @@ import asyncio
 import time
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from core.config import (
     MATCH_CONFIDENCE_THRESHOLD,
@@ -34,7 +34,7 @@ import re
 
 class MatchEvaluation(BaseModel):
     """Schema for evaluating potential matches."""
-    confidence_score: int  # 0-100
+    confidence_score: int = Field(..., ge=0, le=100)
     visual_match_notes: str
     spatial_temporal_notes: str
     match_reasoning: str

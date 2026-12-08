@@ -1276,3 +1276,46 @@ def test_oversized_upload_and_gemini_upstream_error_handling(mocked_client, monk
         data={"report_type": "LOST", "description": "Valid lost item description", "location_zone": "Cafeteria", "contact_email": "u@campus.edu"},
     )
     assert svc_res.status_code == 502
+
+
+def test_priority_fixes_confidence_bounds_manual_reject_guard_and_challenge_pinning(mocked_client, monkeypatch):
+    import asyncio
+    import pytest
+    from pydantic import ValidationError
+    from agents.verifier_agent import VerificationVerdict
+    from core.security import hash_token
+
+    with pytest.raises(ValidationError):
+        MatchEvaluation(confidence_score=-1, visual_match_notes="n", spatial_temporal_notes="s", match_reasoning="r")
+    with pytest.raises(ValidationError):
+        MatchEvaluation(confidence_score=101, visual_match_notes="n", spatial_temporal_notes="s", match_reasoning="r")
+
+    mocked_client.post("/api/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+    match = db.list_matches()[0]
+    lost = db.get_item_by_id(match.lost_item_id)
+    lost_token = lost["claim_token"]
+
+    # Manual review rejection guard: once VERIFIED, record_manual_review_decision refuses overwrite
+    db.update_match_status(match.id, "VERIFIED")
+    assert db.record_manual_review_decision(match.id, "REJECTED", "Late reject", "staff-1") is None
+    assert db.get_match_by_id(match.id).status == "VERIFIED"
+
+    # Consumed challenge questions passed explicitly cannot be drifted by a later challenge overwrite
+    db.update_match_status(match.id, "PENDING_VERIFICATION")
+    db.save_verification_challenge(match.id, ["Old Q1", "Old Q2", "Old Q3"], "chal-old", hash_token(lost_token), "2099-01-01T00:00:00+00:00")
+    st, chal, _ = db.consume_verification_challenge_atomic(match.id, "chal-old", hash_token(lost_token))
+    assert st == 200 and chal["questions"] == ["Old Q1", "Old Q2", "Old Q3"]
+    db.save_verification_challenge(match.id, ["New Q1", "New Q2", "New Q3"], "chal-new", hash_token(lost_token), "2099-01-01T00:00:00+00:00")
+
+    captured_questions = []
+
+    async def mock_verify(self, found_item, questions, claimant_answers):
+        captured_questions.extend(questions)
+        return VerificationVerdict(verified=False, score=0, question_results=[], audit_reason="test")
+
+    monkeypatch.setattr("agents.verifier_agent.VerificationAgent.verify_answers", mock_verify)
+    from agents.orchestrator import OrchestratorAgent
+
+    res = asyncio.run(OrchestratorAgent().process_verification(match.id, ["a", "b", "c"], questions=chal["questions"]))
+    assert res["questions"] == ["Old Q1", "Old Q2", "Old Q3"]
+    assert captured_questions == ["Old Q1", "Old Q2", "Old Q3"]

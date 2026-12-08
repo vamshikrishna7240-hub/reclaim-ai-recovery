@@ -521,20 +521,28 @@ def record_manual_review_decision(
     status: str,
     audit_reason: str,
     staff_id: str,
-) -> str:
-    """Persist staff manual review decision and metadata."""
+) -> Optional[str]:
+    """
+    Atomically persist staff manual review decision only when the match is
+    still in MANUAL_REVIEW_REQUIRED or PENDING_VERIFICATION.
+    """
     reviewed_at = datetime.now(timezone.utc).isoformat()
-    with db_session(_conn_factory, commit=True) as (_, cursor, is_pg):
-        exec_sql(
-            cursor,
+    with atomic_transaction(_conn_factory) as tx:
+        row = _select_match_for_update(tx, match_id)
+        if not row or row["status"] not in ("MANUAL_REVIEW_REQUIRED", "PENDING_VERIFICATION"):
+            tx.abort()
+            return None
+        tx.execute(
             """
             UPDATE matches
             SET status = ?, manual_review_reason = ?, manual_reviewed_by = ?, manual_reviewed_at = ?
-            WHERE id = ?
+            WHERE id = ? AND status IN ('MANUAL_REVIEW_REQUIRED', 'PENDING_VERIFICATION')
             """,
             (status, audit_reason, staff_id, reviewed_at, match_id),
-            is_pg,
         )
+        if tx.cursor.rowcount != 1:
+            tx.abort()
+            return None
     return reviewed_at
 
 

@@ -371,10 +371,12 @@ class OrchestratorAgent:
         self,
         match_id: str,
         claimant_answers: list[str],
+        questions: Optional[list[str]] = None,
     ) -> dict:
         """
-        Process an ownership verification claim using persisted challenge questions
-        and server-side scoring, followed by RecoveryAgent on pass.
+        Process an ownership verification claim using the consumed challenge's
+        exact questions (or active persisted challenge) and server-side scoring,
+        followed by RecoveryAgent on pass.
         """
         self.trace = []
 
@@ -388,11 +390,11 @@ class OrchestratorAgent:
             self._log_event(AgentTraceEvent("OrchestratorAgent", 0, "process_verification", "FAILED", "Found item not found"))
             return {"error": "Found item not found", "error_code": 404, "trace": self.trace}
 
-        challenge = get_verification_challenge(match_id)
-        if not challenge or not challenge.get("questions"):
-            return {"error": "Active verification challenge not found. Request questions first.", "error_code": 403, "trace": self.trace}
-
-        questions = challenge["questions"]
+        if not questions:
+            challenge = get_verification_challenge(match_id)
+            if not challenge or not challenge.get("questions"):
+                return {"error": "Active verification challenge not found. Request questions first.", "error_code": 403, "trace": self.trace}
+            questions = challenge["questions"]
         self._log_event(
             AgentTraceEvent(
                 agent_name="OrchestratorAgent",

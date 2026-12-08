@@ -385,7 +385,7 @@ async def create_report(
     rate limiting, and run the Orchestrator -> Intake -> Matcher pipeline.
     """
     client_ip = _client_key(request)
-    if not report_rate_limiter.is_allowed(client_ip, "create_report"):
+    if not report_rate_limiter.record_attempt(client_ip, "create_report"):
         raise HTTPException(
             status_code=429,
             detail="Too many report submissions from this client. Please wait before submitting again.",
@@ -414,8 +414,6 @@ async def create_report(
         private_image,
         error_prefix="Private evidence photo invalid: ",
     )
-
-    report_rate_limiter.record_attempt(client_ip, "create_report")
 
     orchestrator = OrchestratorAgent()
     result = await orchestrator.process_new_report(
@@ -483,9 +481,8 @@ async def get_verification_questions(
 
     client_ip = _client_key(request)
     rate_scope = f"{client_ip}:{hash_token(matched_claim_token)[:12]}"
-    if not question_rate_limiter.is_allowed(rate_scope, match_id):
+    if not question_rate_limiter.record_attempt(rate_scope, match_id):
         raise HTTPException(status_code=429, detail="Too many verification challenge requests. Please wait.")
-    question_rate_limiter.record_attempt(rate_scope, match_id)
 
     orchestrator = OrchestratorAgent()
     result = await orchestrator.generate_verification_challenge(match_id, matched_claim_token)
@@ -539,7 +536,7 @@ async def verify_match(
             detail="Too many verification attempts. Please try again later.",
         )
 
-    chal_status, _, chal_err = consume_verification_challenge_atomic(
+    chal_status, chal_data, chal_err = consume_verification_challenge_atomic(
         match_id=match_id,
         challenge_token=challenge_token,
         claim_token_hash=hash_token(matched_claim_token),
@@ -547,11 +544,20 @@ async def verify_match(
     if chal_status != 200:
         raise HTTPException(status_code=chal_status, detail=chal_err)
 
-    rate_limiter.record_attempt(rate_key, match_id)
+    if not rate_limiter.record_attempt(rate_key, match_id):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many verification attempts. Please try again later.",
+        )
+
     sanitized_answers = [sanitize_text(str(ans), max_len=400) for ans in claimant_answers]
 
     orchestrator = OrchestratorAgent()
-    result = await orchestrator.process_verification(match_id, sanitized_answers)
+    result = await orchestrator.process_verification(
+        match_id,
+        sanitized_answers,
+        questions=(chal_data or {}).get("questions"),
+    )
     if "error" in result:
         raise HTTPException(status_code=result.get("error_code", 502), detail=result["error"])
 
@@ -790,6 +796,11 @@ async def manual_review_match(
         }
 
     reviewed_at = record_manual_review_decision(match_id, "REJECTED", audit_reason, staff_id)
+    if not reviewed_at:
+        raise HTTPException(
+            status_code=409,
+            detail="Match status changed concurrently and is no longer eligible for manual rejection.",
+        )
     notify_match_parties(
         lost_item=lost_item,
         found_item=found_item,
