@@ -24,17 +24,17 @@ from core.security import (
 )
 from db import database as db
 from db.database import (
+    approve_manual_review_atomic,
     create_notification,
     get_item_by_id,
     get_match_by_id,
     get_match_recovery_record,
-    get_verification_challenge,
     has_competing_active_claim,
     increment_match_failed_attempts,
     init_db,
     is_match_locked,
     list_audit_logs,
-    list_matches,
+    list_matches_with_items,
     list_notifications_for_claim_tokens,
     list_open_items,
     list_staff_desk_matches,
@@ -42,12 +42,11 @@ from db.database import (
     mark_notification_read,
     record_manual_review_decision,
     redeem_match_pin_atomic,
-    reject_competing_matches,
     seed_demo_data,
     serialize_public_item,
+    consume_verification_challenge_atomic,
 )
 from agents.orchestrator import OrchestratorAgent
-from agents.recovery_agent import RecoveryAgent
 
 
 rate_limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=600)
@@ -204,31 +203,8 @@ async def get_items(report_type: Optional[str] = None):
 
 @app.get("/api/matches")
 async def get_matches():
-    """Get all matches enriched with public item summaries."""
-    matches = list_matches()
-    result = []
-
-    conn = db.get_connection()
-    cursor = conn.cursor()
-
-    for match in matches:
-        match_dict = match.model_dump()
-
-        cursor.execute("SELECT * FROM items WHERE id = ?", (match.lost_item_id,))
-        lost_row = cursor.fetchone()
-
-        cursor.execute("SELECT * FROM items WHERE id = ?", (match.found_item_id,))
-        found_row = cursor.fetchone()
-
-        if lost_row:
-            match_dict["lost_item"] = serialize_public_item(lost_row)
-        if found_row:
-            match_dict["found_item"] = serialize_public_item(found_row)
-
-        result.append(match_dict)
-
-    conn.close()
-    return result
+    """Get all matches enriched with public item summaries in a single batch."""
+    return list_matches_with_items()
 
 
 @app.get("/api/audit-logs")
@@ -451,39 +427,26 @@ async def verify_match(
     if not challenge_token:
         raise HTTPException(status_code=401, detail="A valid challenge_token is required.")
 
-    stored_challenge = get_verification_challenge(match_id)
-    if not stored_challenge:
-        raise HTTPException(status_code=403, detail="No active verification challenge exists for this match.")
-    if stored_challenge.get("used"):
-        raise HTTPException(status_code=409, detail="Challenge token has already been used. Request new questions.")
-    if not secrets.compare_digest(challenge_token, stored_challenge["challenge_token"]):
-        raise HTTPException(status_code=403, detail="Invalid verification challenge token for this match.")
-    if not stored_challenge.get("claim_token_hash") or not secrets.compare_digest(
-        hash_token(matched_claim_token), stored_challenge["claim_token_hash"]
-    ):
-        raise HTTPException(status_code=403, detail="Challenge token does not belong to this claimant.")
-
-    exp_str = stored_challenge.get("expires_at")
-    if exp_str:
-        try:
-            exp_dt = datetime.fromisoformat(exp_str.replace("Z", "+00:00"))
-            if exp_dt.tzinfo is None:
-                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
-            if datetime.now(timezone.utc) > exp_dt:
-                raise HTTPException(status_code=410, detail="Verification challenge token has expired.")
-        except ValueError:
-            pass
-
     if not isinstance(claimant_answers, list) or len(claimant_answers) < 2:
         raise HTTPException(status_code=400, detail="Claimant answers must be provided for all verification questions.")
 
-    # Enforce per-claimant and per-client rate limiting
+    # Enforce per-claimant and per-client rate limiting before consuming challenge
     rate_key = f"{client_id}:{hash_token(matched_claim_token)[:12]}"
     if not rate_limiter.is_allowed(rate_key, match_id):
         raise HTTPException(
             status_code=429,
             detail="Too many verification attempts. Please try again later.",
         )
+
+    # Atomically validate & consume challenge token (prevents concurrent replay)
+    chal_status, _, chal_err = consume_verification_challenge_atomic(
+        match_id=match_id,
+        challenge_token=challenge_token,
+        claim_token_hash=hash_token(matched_claim_token),
+    )
+    if chal_status != 200:
+        raise HTTPException(status_code=chal_status, detail=chal_err)
+
     rate_limiter.record_attempt(rate_key, match_id)
 
     sanitized_answers = [sanitize_text(str(ans), max_len=400) for ans in claimant_answers]
@@ -710,13 +673,33 @@ async def manual_review_match(
     found_item = dict(found_row)
 
     if decision == "APPROVE":
-        if has_competing_active_claim(match_id, match.lost_item_id, match.found_item_id):
-            raise HTTPException(status_code=409, detail="Cannot approve: item already claimed or recovered in another match.")
+        from datetime import timedelta
+        handoff_pin = str(secrets.randbelow(900000) + 100000)
+        recovery_token = secrets.token_urlsafe(24)
+        pin_expires_at = (datetime.now(timezone.utc) + timedelta(hours=app_config.PIN_TTL_HOURS)).isoformat()
 
-        recovery = RecoveryAgent()
-        handoff = recovery.initiate_handoff(match_id, lost_item, found_item)
-        reviewed_at = record_manual_review_decision(match_id, "VERIFIED", audit_reason, staff_id)
-        reject_competing_matches(match_id, match.lost_item_id, match.found_item_id)
+        app_status, reviewed_at, app_err = approve_manual_review_atomic(
+            match_id=match_id,
+            audit_reason=audit_reason,
+            staff_id=staff_id,
+            handoff_pin=handoff_pin,
+            recovery_token=recovery_token,
+            pin_expires_at=pin_expires_at,
+        )
+        if app_status != 200:
+            raise HTTPException(status_code=app_status, detail=app_err)
+
+        pickup_desk = "Main Campus Security & Lost-Found Desk (Block A)"
+        handoff = {
+            "match_id": match_id,
+            "handoff_pin": handoff_pin,
+            "recovery_token": recovery_token,
+            "pin_expires_at": pin_expires_at,
+            "pin_redeemed": False,
+            "pickup_desk": pickup_desk,
+            "notification_dispatched": True,
+            "message": f"Recovery authorized. Present your single-use 6-digit PIN at {pickup_desk} within {app_config.PIN_TTL_HOURS} hours.",
+        }
 
         if lost_item.get("contact_email"):
             create_notification(

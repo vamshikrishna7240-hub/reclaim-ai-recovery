@@ -1,13 +1,138 @@
 import hashlib
 import html
 import re
+import struct
 import time
-from typing import Dict, Iterable, List
+import zlib
+from typing import Dict, Iterable, List, Tuple
 
 from core.config import ALLOWED_MIME_TYPES, MAX_IMAGE_BYTES
 
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_IMAGE_DIM = 8192
+MAX_IMAGE_PIXELS = 40_000_000
+
+
+def _decode_png_dimensions(data: bytes) -> Tuple[int, int]:
+    """Structurally decode PNG chunks, decompress IDAT stream, and verify IEND."""
+    if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("Invalid PNG header.")
+
+    pos = 8
+    width = height = 0
+    idat_chunks: List[bytes] = []
+    saw_ihdr = False
+    saw_iend = False
+
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        chunk_type = data[pos + 4:pos + 8]
+        chunk_start = pos + 8
+        chunk_end = chunk_start + length
+        crc_end = chunk_end + 4
+        if crc_end > len(data):
+            raise ValueError("Truncated PNG chunk.")
+
+        chunk_data = data[chunk_start:chunk_end]
+        if chunk_type == b"IHDR":
+            if length != 13:
+                raise ValueError("Corrupt PNG IHDR chunk.")
+            width, height = struct.unpack(">II", chunk_data[:8])
+            saw_ihdr = True
+        elif chunk_type == b"IDAT":
+            idat_chunks.append(chunk_data)
+        elif chunk_type == b"IEND":
+            saw_iend = True
+            break
+
+        pos = crc_end
+
+    if not saw_ihdr or not idat_chunks or not saw_iend:
+        raise ValueError("Incomplete PNG structure (missing IHDR, IDAT, or IEND).")
+
+    try:
+        raw_pixels = zlib.decompress(b"".join(idat_chunks))
+        if not raw_pixels:
+            raise ValueError("Empty PNG pixel stream.")
+    except zlib.error as e:
+        raise ValueError(f"Corrupt PNG image stream: {e}") from e
+
+    return width, height
+
+
+def _decode_jpeg_dimensions(data: bytes) -> Tuple[int, int]:
+    """Structurally parse JPEG markers to extract frame dimensions and verify EOI."""
+    if len(data) < 4 or data[:2] != b"\xff\xd8":
+        raise ValueError("Invalid JPEG header.")
+    if b"\xff\xd9" not in data[2:]:
+        raise ValueError("Truncated JPEG image (missing EOI marker).")
+
+    pos = 2
+    sof_markers = {
+        0xC0, 0xC1, 0xC2, 0xC3,
+        0xC5, 0xC6, 0xC7,
+        0xC9, 0xCA, 0xCB,
+        0xCD, 0xCE, 0xCF,
+    }
+    while pos + 2 <= len(data):
+        if data[pos] != 0xFF:
+            pos += 1
+            continue
+        while pos < len(data) and data[pos] == 0xFF:
+            pos += 1
+        if pos >= len(data):
+            break
+        marker = data[pos]
+        pos += 1
+        if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7) or marker == 0x01:
+            continue
+        if pos + 2 > len(data):
+            break
+        seg_len = struct.unpack(">H", data[pos:pos + 2])[0]
+        if seg_len < 2 or pos + seg_len > len(data):
+            raise ValueError("Corrupt JPEG segment length.")
+        if marker in sof_markers:
+            if pos + 7 > len(data):
+                raise ValueError("Truncated JPEG frame header.")
+            height, width = struct.unpack(">HH", data[pos + 3:pos + 7])
+            return width, height
+        if marker == 0xDA:  # Start of Scan (SOS)
+            break
+        pos += seg_len
+
+    raise ValueError("JPEG frame dimensions (SOF marker) not found.")
+
+
+def _decode_webp_dimensions(data: bytes) -> Tuple[int, int]:
+    """Structurally parse WEBP RIFF container and VP8/VP8L/VP8X header for dimensions."""
+    if len(data) < 28 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        raise ValueError("Invalid WEBP container.")
+    riff_size = struct.unpack("<I", data[4:8])[0]
+    if riff_size + 8 > len(data) + 1:
+        raise ValueError("Truncated WEBP RIFF payload.")
+
+    chunk_id = data[12:16]
+    if chunk_id == b"VP8X" and len(data) >= 30:
+        w = int.from_bytes(data[24:27], "little") + 1
+        h = int.from_bytes(data[27:30], "little") + 1
+        return w, h
+    if chunk_id == b"VP8 " and len(data) >= 30:
+        if data[23:26] != b"\x9d\x01\x2a":
+            raise ValueError("Invalid VP8 bitstream signature.")
+        w = struct.unpack("<H", data[26:28])[0] & 0x3FFF
+        h = struct.unpack("<H", data[28:30])[0] & 0x3FFF
+        return w, h
+    if chunk_id == b"VP8L" and len(data) >= 25:
+        if data[20] != 0x2F:
+            raise ValueError("Invalid VP8L bitstream signature.")
+        b0, b1, b2, b3 = data[21:25]
+        bits = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+        w = (bits & 0x3FFF) + 1
+        h = ((bits >> 14) & 0x3FFF) + 1
+        return w, h
+
+    raise ValueError("Unsupported or corrupt WEBP chunk header.")
 
 
 def detect_image_mime_from_bytes(data: bytes) -> str:
@@ -25,8 +150,8 @@ def detect_image_mime_from_bytes(data: bytes) -> str:
 
 def validate_image_upload(content_type: str, data: bytes) -> str:
     """
-    Validate image size, claimed MIME type, and actual binary magic bytes.
-    Returns the verified MIME type or raises ValueError on failure.
+    Validate image size, claimed MIME type, magic bytes, structural decoding,
+    and safe image dimensions (1..8192px, <= 40M pixels).
     """
     if not data:
         raise ValueError("Uploaded image file is empty.")
@@ -44,6 +169,19 @@ def validate_image_upload(content_type: str, data: bytes) -> str:
         raise ValueError("Uploaded file bytes do not match a valid JPEG, PNG, or WEBP image.")
     if detected != claimed:
         raise ValueError(f"Image header mismatch: claimed '{claimed}' but file bytes are '{detected}'.")
+
+    if detected == "image/png":
+        width, height = _decode_png_dimensions(data)
+    elif detected == "image/jpeg":
+        width, height = _decode_jpeg_dimensions(data)
+    else:
+        width, height = _decode_webp_dimensions(data)
+
+    if width < 1 or height < 1 or width > MAX_IMAGE_DIM or height > MAX_IMAGE_DIM:
+        raise ValueError(f"Image dimensions ({width}x{height}) must be between 1x1 and {MAX_IMAGE_DIM}x{MAX_IMAGE_DIM}.")
+    if width * height > MAX_IMAGE_PIXELS:
+        raise ValueError(f"Image resolution ({width}x{height}) exceeds maximum pixel limit.")
+
     return detected
 
 

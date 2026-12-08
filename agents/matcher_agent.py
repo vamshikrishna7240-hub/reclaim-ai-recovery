@@ -129,9 +129,16 @@ class DetectiveMatcherAgent:
         start_time = time.time()
 
         opposite_type = "FOUND" if target_item["report_type"] == "LOST" else "LOST"
-        candidates = list_open_items(report_type=opposite_type)
+        conn = db.get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM items WHERE status = 'OPEN' AND report_type = ?",
+            (opposite_type,),
+        )
+        candidate_rows = cursor.fetchall()
+        conn.close()
 
-        if not candidates:
+        if not candidate_rows:
             return {"matches": [], "latency_ms": int((time.time() - start_time) * 1000)}
 
         target_embedding = target_item.get("embedding") or target_item.get("embedding_json") or []
@@ -140,28 +147,26 @@ class DetectiveMatcherAgent:
         target_mime = target_item.get("mime_type") or "image/jpeg"
 
         scored_candidates = []
-        for candidate in candidates:
-            c_dict = candidate.model_dump()
-
-            conn = db.get_connection()
-            cursor = conn.cursor()
-            cursor.execute(
-                "SELECT embedding_json, distinguishing_marks, hidden_verification_facts, contact_email, image_b64 FROM items WHERE id = ?",
-                (c_dict["id"],),
-            )
-            row = cursor.fetchone()
-            conn.close()
-
-            if not row:
-                continue
-
-            c_dict["distinguishing_marks"] = row["distinguishing_marks"]
+        for row in candidate_rows:
+            c_dict = {
+                "id": row["id"],
+                "report_type": row["report_type"],
+                "item_name": row["item_name"],
+                "category": row["category"],
+                "brand": row["brand"],
+                "primary_color": row["primary_color"],
+                "public_summary": row["public_summary"],
+                "location_zone": row["location_zone"],
+                "reported_at": row["reported_at"],
+                "status": row["status"],
+                "distinguishing_marks": row["distinguishing_marks"],
+                "contact_email": row["contact_email"],
+                "image_b64": row["image_b64"],
+            }
             try:
                 c_dict["hidden_verification_facts"] = json.loads(row["hidden_verification_facts"] or "[]")
             except (TypeError, json.JSONDecodeError):
                 c_dict["hidden_verification_facts"] = []
-            c_dict["contact_email"] = row["contact_email"]
-            c_dict["image_b64"] = row["image_b64"]
 
             candidate_embedding = json.loads(row["embedding_json"])
             vec_sim = self.gemini.cosine_similarity(target_embedding, candidate_embedding)

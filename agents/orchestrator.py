@@ -13,7 +13,6 @@ from db.database import (
     get_verification_challenge,
     insert_item,
     log_agent_event,
-    mark_verification_challenge_used,
     reject_competing_matches,
     save_verification_challenge,
     update_match_status,
@@ -317,8 +316,6 @@ class OrchestratorAgent:
             return {"error": "Active verification challenge not found. Request questions first.", "error_code": 403, "trace": self.trace}
 
         questions = challenge["questions"]
-        # Consume challenge token immediately to prevent replay
-        mark_verification_challenge_used(match_id)
 
         self._log_event(
             AgentTraceEvent(

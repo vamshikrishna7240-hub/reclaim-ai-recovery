@@ -67,6 +67,16 @@
       outline: 1.5px solid #A1A1AA;
       outline-offset: 2px;
     }
+    /* Mobile 44px minimum touch targets & viewport overflow protection */
+    @media (max-width: 767px) {
+      button, select, input:not([type="file"]):not([type="checkbox"]):not([type="radio"]) {
+        min-height: 44px;
+      }
+      #notifBtn, #refreshBtn, #mobileMenuBtn, #mobileCloseBtn {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
     /* Smooth subtle transition */
     .ui-transition {
       transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -108,8 +118,8 @@
           </span>
           <span class="text-[15px] font-semibold tracking-tight text-[#FAFAFA]">reclaim.</span>
         </a>
-        <button type="button" onclick="toggleMobileSidebar(false)" aria-label="Close navigation menu"
-          class="lg:hidden p-1.5 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416] ui-transition">
+        <button id="mobileCloseBtn" type="button" onclick="toggleMobileSidebar(false)" aria-label="Close navigation menu"
+          class="lg:hidden p-2 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416] ui-transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
@@ -217,8 +227,8 @@
       <!-- Top Navigation Bar -->
       <header class="sticky top-0 z-30 h-14 bg-[#09090B]/90 backdrop-blur-md border-b border-[#27272A] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
         <div class="flex items-center gap-3 min-w-0">
-          <button type="button" onclick="toggleMobileSidebar(true)" aria-label="Open navigation menu"
-            class="lg:hidden p-1.5 -ml-1.5 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416] ui-transition focus-ring">
+          <button id="mobileMenuBtn" type="button" onclick="toggleMobileSidebar(true)" aria-label="Open navigation menu"
+            class="lg:hidden p-2 -ml-1.5 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416] ui-transition focus-ring">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 6h16M4 12h16M4 18h16" />
             </svg>
@@ -242,7 +252,7 @@
               <span id="notifBadge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#FAFAFA] text-[#09090B] text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">0</span>
             </button>
 
-            <div id="notifPopover" class="hidden absolute right-0 mt-2 w-80 sm:w-96 rounded-lg bg-[#141416] border border-[#27272A] shadow-2xl z-50 overflow-hidden">
+            <div id="notifPopover" class="hidden fixed sm:absolute right-4 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-sm rounded-lg bg-[#141416] border border-[#27272A] shadow-2xl z-50 overflow-hidden">
               <div class="px-4 py-3 border-b border-[#27272A] flex items-center justify-between">
                 <span class="text-[13px] font-semibold text-[#FAFAFA]">Notifications</span>
                 <span class="text-[11px] text-[#94949E]">Your reported cases</span>
@@ -253,7 +263,7 @@
             </div>
           </div>
 
-          <button type="button" onclick="refreshAll()" title="Refresh records" aria-label="Refresh records"
+          <button id="refreshBtn" type="button" onclick="refreshAll()" title="Refresh records" aria-label="Refresh records"
             class="inline-flex items-center justify-center w-8 h-8 rounded-md border border-[#27272A] bg-[#141416] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46] ui-transition focus-ring">
             <svg id="refreshIcon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
@@ -755,8 +765,8 @@
 
   <!-- Ownership Verification & Recovery Modal -->
   <div id="verifyModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"
-    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full max-h-[85dvh] overflow-y-auto shadow-2xl">
       <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-4">
         <div>
           <h3 id="modalTitle" class="text-[15px] font-semibold text-[#FAFAFA]">Ownership Verification</h3>
@@ -777,8 +787,8 @@
 
   <!-- Item Detail Modal -->
   <div id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle"
-    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full max-h-[85dvh] overflow-y-auto shadow-2xl">
       <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-4">
         <div>
           <h3 id="itemModalTitle" class="text-[15px] font-semibold text-[#FAFAFA]">Item Details</h3>

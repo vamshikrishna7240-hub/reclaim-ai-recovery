@@ -87,6 +87,18 @@ def test_magic_byte_image_validation_and_input_validation(mocked_client):
     with pytest.raises(ValueError, match="mismatch"):
         validate_image_upload("image/jpeg", PNG_BYTES)
 
+    # Corrupt PNG IDAT payload (valid header, invalid compressed pixel stream) must fail structural decode
+    corrupt_png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde" + b"\x00\x00\x00\x04IDATbad!\x00\x00\x00\x00\x00\x00\x00\x00IEND\xaeB`\x82"
+    with pytest.raises(ValueError, match="Corrupt PNG"):
+        validate_image_upload("image/png", corrupt_png)
+
+    # Truncated JPEG without EOI marker must fail
+    with pytest.raises(ValueError, match="Truncated JPEG"):
+        validate_image_upload("image/jpeg", b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+
+    # Valid PNG passes structural decode
+    assert validate_image_upload("image/png", PNG_BYTES) == "image/png"
+
     # API rejects spoofed image upload
     bad_img = mocked_client.post(
         "/api/reports",

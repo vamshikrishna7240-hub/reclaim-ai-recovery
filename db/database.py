@@ -436,13 +436,73 @@ def get_verification_challenge(match_id: str) -> Optional[dict]:
     }
 
 
-def mark_verification_challenge_used(match_id: str) -> None:
-    """Consume a challenge token so it cannot be replayed."""
+def consume_verification_challenge_atomic(
+    match_id: str,
+    challenge_token: str,
+    claim_token_hash: str,
+) -> tuple[int, Optional[dict], str]:
+    """
+    Atomically validate and consume a verification challenge token using BEGIN IMMEDIATE.
+    Returns (http_status, challenge_dict_or_none, error_detail).
+    """
     conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE verification_challenges SET used = 1 WHERE match_id = ?", (match_id,))
-    conn.commit()
-    conn.close()
+    try:
+        conn.isolation_level = None
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("SELECT * FROM verification_challenges WHERE match_id = ?", (match_id,))
+        row = cursor.fetchone()
+        if not row:
+            conn.execute("ROLLBACK")
+            return 403, None, "No active verification challenge exists for this match."
+        if row["used"]:
+            conn.execute("ROLLBACK")
+            return 409, None, "Challenge token has already been used. Request new questions."
+        if not secrets.compare_digest(challenge_token, row["challenge_token"]):
+            conn.execute("ROLLBACK")
+            return 403, None, "Invalid verification challenge token for this match."
+        if not row["claim_token_hash"] or not secrets.compare_digest(claim_token_hash, row["claim_token_hash"]):
+            conn.execute("ROLLBACK")
+            return 403, None, "Challenge token does not belong to this claimant."
+
+        exp_str = row["expires_at"]
+        if exp_str:
+            try:
+                exp_dt = datetime.fromisoformat(exp_str.replace("Z", "+00:00"))
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                if datetime.now(timezone.utc) > exp_dt:
+                    conn.execute("ROLLBACK")
+                    return 410, None, "Verification challenge token has expired."
+            except ValueError:
+                pass
+
+        cursor.execute(
+            "UPDATE verification_challenges SET used = 1 WHERE match_id = ? AND used = 0",
+            (match_id,),
+        )
+        if cursor.rowcount != 1:
+            conn.execute("ROLLBACK")
+            return 409, None, "Challenge token has already been used."
+
+        conn.execute("COMMIT")
+        return 200, {
+            "match_id": row["match_id"],
+            "questions": json.loads(row["questions_json"]),
+            "challenge_token": row["challenge_token"],
+            "claim_token_hash": row["claim_token_hash"],
+            "expires_at": row["expires_at"],
+            "used": True,
+            "created_at": row["created_at"],
+        }, ""
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise
+    finally:
+        conn.close()
 
 
 def increment_match_failed_attempts(match_id: str, max_total_attempts: int = 5) -> tuple[int, bool]:
@@ -486,18 +546,6 @@ def set_match_recovery_details(match_id: str, recovery_token: str, pin_expires_a
         WHERE id = ?
         """,
         (recovery_token, pin_expires_at, match_id),
-    )
-    conn.commit()
-    conn.close()
-
-
-def set_match_recovery_token(match_id: str, recovery_token: str) -> None:
-    """Backward-compatible wrapper to store recovery token on a verified match."""
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        "UPDATE matches SET recovery_token = ? WHERE id = ?",
-        (recovery_token, match_id),
     )
     conn.commit()
     conn.close()
@@ -563,12 +611,6 @@ def redeem_match_pin_atomic(match_id: str, staff_id: str) -> Optional[str]:
         conn.close()
 
 
-def mark_match_pin_redeemed(match_id: str, staff_id: str) -> str:
-    """Backward-compatible wrapper calling atomic PIN redemption."""
-    res = redeem_match_pin_atomic(match_id, staff_id)
-    return res or ""
-
-
 def has_competing_active_claim(match_id: str, lost_item_id: str, found_item_id: str) -> bool:
     """Return True if either item is already verified or recovered in another match."""
     conn = get_connection()
@@ -632,15 +674,138 @@ def record_manual_review_decision(
     return reviewed_at
 
 
+def approve_manual_review_atomic(
+    match_id: str,
+    audit_reason: str,
+    staff_id: str,
+    handoff_pin: str,
+    recovery_token: str,
+    pin_expires_at: str,
+) -> tuple[int, Optional[str], str]:
+    """
+    Atomically approve a match under manual review inside BEGIN IMMEDIATE,
+    preventing competing claims from both being approved concurrently.
+    Returns (http_status, reviewed_at_or_none, error_detail).
+    """
+    reviewed_at = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    try:
+        conn.isolation_level = None
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("SELECT * FROM matches WHERE id = ?", (match_id,))
+        row = cursor.fetchone()
+        if not row:
+            conn.execute("ROLLBACK")
+            return 404, None, "Match not found"
+        if row["status"] not in ("MANUAL_REVIEW_REQUIRED", "PENDING_VERIFICATION"):
+            conn.execute("ROLLBACK")
+            return 409, None, f"Cannot manually review match in status '{row['status']}'."
+
+        lost_id = row["lost_item_id"]
+        found_id = row["found_item_id"]
+        cursor.execute(
+            """
+            SELECT 1 FROM matches
+            WHERE id != ?
+              AND (lost_item_id = ? OR found_item_id = ?)
+              AND status IN ('VERIFIED', 'RECOVERED')
+            LIMIT 1
+            """,
+            (match_id, lost_id, found_id),
+        )
+        if cursor.fetchone() is not None:
+            conn.execute("ROLLBACK")
+            return 409, None, "Cannot approve: item already claimed or recovered in another match."
+
+        cursor.execute(
+            """
+            UPDATE matches
+            SET status = 'VERIFIED',
+                recovery_token = ?,
+                pin_expires_at = ?,
+                pin_redeemed = 0,
+                pin_redeemed_at = NULL,
+                pin_redeemed_by = NULL,
+                manual_review_reason = ?,
+                manual_reviewed_by = ?,
+                manual_reviewed_at = ?
+            WHERE id = ? AND status IN ('MANUAL_REVIEW_REQUIRED', 'PENDING_VERIFICATION')
+            """,
+            (recovery_token, pin_expires_at, audit_reason, staff_id, reviewed_at, match_id),
+        )
+        if cursor.rowcount != 1:
+            conn.execute("ROLLBACK")
+            return 409, None, "Match status changed concurrently."
+
+        cursor.execute("UPDATE items SET handoff_pin = ?, status = 'RECOVERED' WHERE id = ?", (handoff_pin, found_id))
+        cursor.execute("UPDATE items SET status = 'RECOVERED' WHERE id = ?", (lost_id,))
+        cursor.execute(
+            """
+            UPDATE matches
+            SET status = 'REJECTED',
+                manual_review_reason = COALESCE(manual_review_reason, 'Superseded by verified claim on same item')
+            WHERE id != ?
+              AND (lost_item_id = ? OR found_item_id = ?)
+              AND status IN ('PENDING_VERIFICATION', 'MANUAL_REVIEW_REQUIRED')
+            """,
+            (match_id, lost_id, found_id),
+        )
+        conn.execute("COMMIT")
+        return 200, reviewed_at, ""
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
+def _batch_fetch_public_items(cursor: sqlite3.Cursor, item_ids: set[str]) -> dict[str, dict]:
+    """Fetch public serialized item dicts for a set of IDs in one query (eliminates N+1)."""
+    if not item_ids:
+        return {}
+    placeholders = ", ".join(["?"] * len(item_ids))
+    cursor.execute(f"SELECT * FROM items WHERE id IN ({placeholders})", list(item_ids))
+    return {row["id"]: serialize_public_item(row) for row in cursor.fetchall()}
+
+
+def list_matches_with_items() -> list[dict]:
+    """List all matches enriched with public item summaries in 2 queries total."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM matches")
+    match_rows = cursor.fetchall()
+    item_ids = {r["lost_item_id"] for r in match_rows} | {r["found_item_id"] for r in match_rows}
+    items_by_id = _batch_fetch_public_items(cursor, item_ids)
+    conn.close()
+
+    result = []
+    for row in match_rows:
+        m = Match(**dict(row)).model_dump()
+        if row["lost_item_id"] in items_by_id:
+            m["lost_item"] = items_by_id[row["lost_item_id"]]
+        if row["found_item_id"] in items_by_id:
+            m["found_item"] = items_by_id[row["found_item_id"]]
+        result.append(m)
+    return result
+
+
 def list_staff_desk_matches() -> list[dict]:
     """
-    Return matches enriched with public item summaries and desk metadata
+    Return matches enriched with public item summaries and desk metadata in 2 queries total
     (strictly excluding PINs, recovery/claim tokens, and private evidence).
     """
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM matches ORDER BY created_at DESC")
     rows = cursor.fetchall()
+    item_ids = {r["lost_item_id"] for r in rows} | {r["found_item_id"] for r in rows}
+    items_by_id = _batch_fetch_public_items(cursor, item_ids)
+    conn.close()
+
     result: list[dict] = []
     for row in rows:
         m = {
@@ -662,16 +827,11 @@ def list_staff_desk_matches() -> list[dict]:
             "manual_reviewed_at": row["manual_reviewed_at"],
             "recovered_at": row["recovered_at"],
         }
-        cursor.execute("SELECT * FROM items WHERE id = ?", (row["lost_item_id"],))
-        lost_row = cursor.fetchone()
-        cursor.execute("SELECT * FROM items WHERE id = ?", (row["found_item_id"],))
-        found_row = cursor.fetchone()
-        if lost_row:
-            m["lost_item"] = serialize_public_item(lost_row)
-        if found_row:
-            m["found_item"] = serialize_public_item(found_row)
+        if row["lost_item_id"] in items_by_id:
+            m["lost_item"] = items_by_id[row["lost_item_id"]]
+        if row["found_item_id"] in items_by_id:
+            m["found_item"] = items_by_id[row["found_item_id"]]
         result.append(m)
-    conn.close()
     return result
 
 
@@ -849,52 +1009,6 @@ def list_audit_logs(item_id: Optional[str] = None) -> list[AuditLog]:
     conn.close()
 
     return [AuditLog(**dict(row)) for row in rows]
-
-
-def _count_items() -> int:
-    """Count items in database. Internal helper."""
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM items")
-    count = cursor.fetchone()[0]
-    conn.close()
-    return count
-
-
-def reset_demo_data() -> None:
-    """
-    Reset demo data by deleting existing demo items and their matches.
-    Useful for testing fresh starts.
-    """
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    # Delete matches involving demo items
-    cursor.execute("""
-        DELETE FROM matches
-        WHERE lost_item_id IN (
-            SELECT id FROM items WHERE item_name = 'Matte Black Sony WH-1000XM4 Headphones in Hard Case'
-            OR item_name = 'Silver MacBook Air M2 13-inch Sleeve & Charger'
-        )
-        OR found_item_id IN (
-            SELECT id FROM items WHERE item_name = 'Black Over-Ear Sony Headphones with custom sticker inside case'
-            OR item_name = 'Blue Hydro Flask 32oz Water Bottle'
-        )
-    """)
-
-    # Delete demo items
-    cursor.execute("""
-        DELETE FROM items
-        WHERE item_name IN (
-            'Matte Black Sony WH-1000XM4 Headphones in Hard Case',
-            'Black Over-Ear Sony Headphones with custom sticker inside case',
-            'Silver MacBook Air M2 13-inch Sleeve & Charger',
-            'Blue Hydro Flask 32oz Water Bottle'
-        )
-    """)
-
-    conn.commit()
-    conn.close()
 
 
 def seed_demo_data() -> None:
