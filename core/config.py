@@ -30,6 +30,7 @@ PIN_TTL_HOURS: int = 24
 CHALLENGE_TTL_MINUTES: int = 15
 PICKUP_DESK: str = "Main Campus Security & Lost-Found Desk (Block A)"
 AUDIT_LOGS_LIMIT: int = 25
+NOTIFICATION_FETCH_LIMIT: int = 30
 
 # Matching & Verification Thresholds / Weights
 MATCH_CONFIDENCE_THRESHOLD: int = 65

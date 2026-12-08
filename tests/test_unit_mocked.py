@@ -1009,3 +1009,106 @@ def test_refactored_matcher_orchestrator_and_handoff_helpers():
     assert receipt["pickup_desk"] == app_config.PICKUP_DESK
     assert receipt["handoff_pin"] == "123456"
     assert receipt["pin_redeemed"] is False
+
+
+def test_atomic_transaction_rollback_and_migration_idempotency(mocked_client):
+    from db.connection import atomic_transaction
+
+    before_count = len(db.list_open_items())
+    # Verify failed atomic transaction rolls back without partial writes
+    with pytest.raises(RuntimeError, match="forced failure"):
+        with atomic_transaction(db.get_connection) as tx:
+            tx.execute(
+                "INSERT INTO items (id, report_type, item_name, category, brand, primary_color, "
+                "distinguishing_marks, public_summary, hidden_verification_facts, location_zone, "
+                "reported_at, contact_email, embedding_json) VALUES "
+                "('temp-rollback-id', 'LOST', 'Temp', 'Cat', 'B', 'Red', '', 'S', '[]', 'Zone', '2026-01-01', 'a@b.com', '[]')"
+            )
+            raise RuntimeError("forced failure")
+    assert db.get_item_by_id("temp-rollback-id") is None
+    assert len(db.list_open_items()) == before_count
+
+    # Mark a baseline item recovered, then verify init_db() + seed_demo_data() remain idempotent
+    # and do NOT reset or duplicate existing records
+    first_item = db.list_open_items()[0]
+    db.update_item_status(first_item.id, "RECOVERED")
+    db.init_db()
+    db.init_db()
+    db.seed_demo_data()
+    assert db.get_item_by_id(first_item.id)["status"] == "RECOVERED"
+    mocked_client.post("/api/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+
+
+def test_postgresql_atomic_challenge_and_manual_review_paths(monkeypatch):
+    from core.security import hash_token
+
+    executed: list[str] = []
+
+    class FakePgCursor:
+        def __init__(self, rows, rowcount=1):
+            self._rows = list(rows)
+            self._cur = None
+            self.rowcount = rowcount
+
+        def execute(self, sql, params=()):
+            executed.append(sql)
+            self._cur = self._rows.pop(0) if self._rows else None
+
+        def fetchone(self):
+            return self._cur
+
+        def fetchall(self):
+            return []
+
+    class FakePgConn:
+        def __init__(self, rows, rowcount=1):
+            self._rows = rows
+            self._rowcount = rowcount
+            self.committed = False
+            self.rolled_back = False
+
+        def cursor(self):
+            return FakePgCursor(self._rows, self._rowcount)
+
+        def commit(self):
+            self.committed = True
+
+        def rollback(self):
+            self.rolled_back = True
+
+        def close(self):
+            pass
+
+    # Expired challenge -> aborts & rolls back cleanly with HTTP 410
+    expired_iso = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+    claim_hash = hash_token("claim-abc")
+    conn_exp = FakePgConn([
+        {
+            "match_id": "m1",
+            "questions_json": '["Q1?", "Q2?", "Q3?"]',
+            "challenge_token": "tok-1",
+            "claim_token_hash": claim_hash,
+            "expires_at": expired_iso,
+            "used": 0,
+            "created_at": expired_iso,
+        }
+    ])
+    monkeypatch.setattr(db, "get_connection", lambda: conn_exp)
+    st, _, _ = db.consume_verification_challenge_atomic("m1", "tok-1", claim_hash)
+    assert st == 410
+    assert conn_exp.rolled_back is True and conn_exp.committed is False
+    assert any("FOR UPDATE" in s for s in executed)
+
+    # Competing claim on approve_manual_review_atomic -> aborts & rolls back with 409
+    executed.clear()
+    conn_comp = FakePgConn([
+        {"id": "m2", "status": "MANUAL_REVIEW_REQUIRED", "lost_item_id": "l1", "found_item_id": "f1"},
+        None,  # SELECT items ... FOR UPDATE fetchall
+        None,  # SELECT matches ... FOR UPDATE fetchall
+        {"present": 1},  # _has_competing_active_claim_cur -> conflict
+    ])
+    monkeypatch.setattr(db, "get_connection", lambda: conn_comp)
+    st2, _, _ = db.approve_manual_review_atomic("m2", "Staff check", "staff-1", "123456", "rtok", "2027-01-01T00:00:00Z")
+    assert st2 == 409
+    assert conn_comp.rolled_back is True and conn_comp.committed is False
+    assert any("ORDER BY id FOR UPDATE" in s for s in executed)
