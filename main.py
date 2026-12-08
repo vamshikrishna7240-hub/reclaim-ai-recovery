@@ -15,7 +15,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import core.config as app_config
-from core.security import SlidingWindowRateLimiter, sanitize_text, validate_image_upload
+from core.security import (
+    SlidingWindowRateLimiter,
+    hash_token,
+    sanitize_text,
+    validate_email,
+    validate_image_upload,
+)
 from db import database as db
 from db.database import (
     get_item_by_id,
@@ -39,6 +45,8 @@ from agents.orchestrator import OrchestratorAgent
 
 
 rate_limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=600)
+question_rate_limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=600)
+report_rate_limiter = SlidingWindowRateLimiter(max_attempts=10, window_seconds=600)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -85,6 +93,13 @@ def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
     return None
 
 
+def _client_key(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return (request.client.host if request.client else "") or "unknown"
+
+
 def _require_admin_token(x_admin_token: Optional[str], authorization: Optional[str]) -> None:
     expected = (os.getenv("DEMO_ADMIN_TOKEN", "") or app_config.DEMO_ADMIN_TOKEN).strip()
     if not expected:
@@ -113,8 +128,15 @@ def _require_staff_token(x_staff_token: Optional[str], authorization: Optional[s
         raise HTTPException(status_code=403, detail="Invalid staff authorization token.")
 
 
-def _parse_claim_tokens(x_claim_token: Optional[str], x_claim_tokens: Optional[str]) -> list[str]:
+def _parse_claim_tokens(
+    x_claim_token: Optional[str],
+    x_claim_tokens: Optional[str],
+    authorization: Optional[str] = None,
+) -> list[str]:
     tokens: list[str] = []
+    bearer = _extract_bearer(authorization)
+    if bearer:
+        tokens.append(bearer)
     if x_claim_token:
         tokens.append(x_claim_token.strip())
     if x_claim_tokens:
@@ -122,34 +144,33 @@ def _parse_claim_tokens(x_claim_token: Optional[str], x_claim_tokens: Optional[s
     return list(dict.fromkeys(tokens))
 
 
-def _authorize_claimant_for_match(
+def _require_claim_token_for_match(
     match_lost_item_id: str,
-    claimant_email: Optional[str],
     claim_tokens: list[str],
-) -> None:
+) -> str:
     """
-    Validate claimant email or claim_token against the lost item owner when credentials are provided.
-    Raises HTTPException(403) on mismatch.
+    Strictly require a valid lost-report claim token for verification operations.
+    Anonymous and email-only authorization are rejected.
     """
-    if not claimant_email and not claim_tokens:
-        return
+    if not claim_tokens:
+        raise HTTPException(
+            status_code=401,
+            detail="A valid lost-report claim token is required for ownership verification.",
+        )
 
     lost_row = get_item_by_id(match_lost_item_id)
     if not lost_row:
         raise HTTPException(status_code=404, detail="Lost item not found")
 
-    if claim_tokens:
-        stored_token = lost_row["claim_token"] or ""
-        if stored_token and any(secrets.compare_digest(t, stored_token) for t in claim_tokens):
-            return
-        if not claimant_email:
-            raise HTTPException(status_code=403, detail="Unauthorized claim token for this match.")
+    stored_token = (lost_row["claim_token"] or "").strip()
+    if not stored_token:
+        raise HTTPException(status_code=403, detail="Unauthorized: no claim token registered for this report.")
 
-    if claimant_email:
-        expected_email = (lost_row["contact_email"] or "").strip().lower()
-        provided_email = claimant_email.strip().lower()
-        if not expected_email or not secrets.compare_digest(provided_email, expected_email):
-            raise HTTPException(status_code=403, detail="Claimant email does not match the lost report owner.")
+    for candidate in claim_tokens:
+        if secrets.compare_digest(candidate, stored_token):
+            return candidate
+
+    raise HTTPException(status_code=403, detail="Unauthorized claim token for this match.")
 
 
 @app.get("/")
@@ -168,8 +189,8 @@ async def health_check():
 async def get_items(report_type: Optional[str] = None):
     """
     Get public open items.
-    Strictly redacts hidden_verification_facts, embedding_json, handoff_pin,
-    contact_email, claim_token, and raw distinguishing_marks.
+    Strictly redacts hidden_verification_facts, confidential_evidence, private_image_b64,
+    embedding_json, handoff_pin, contact_email, claim_token, and raw distinguishing_marks.
     """
     items = list_open_items(report_type=report_type)
     return [item.model_dump() for item in items]
@@ -213,51 +234,83 @@ async def get_audit_logs():
 
 @app.post("/api/reports")
 async def create_report(
+    request: Request,
     report_type: str = Form(...),
     description: str = Form(...),
     location_zone: str = Form(...),
     contact_email: str = Form(...),
     reported_at: Optional[str] = Form(None),
+    confidential_evidence: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
+    private_image: Optional[UploadFile] = File(None),
 ):
     """
     Submit a new lost/found report.
-    Runs the full Orchestrator -> Intake -> Matcher agent pipeline.
+    Validates inputs, verifies real image bytes, rate-limits AI intake, and runs Orchestrator -> Intake -> Matcher.
     """
+    client_ip = _client_key(request)
+    if not report_rate_limiter.is_allowed(client_ip, "create_report"):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many report submissions from this client. Please wait before submitting again.",
+        )
+
     report_type = sanitize_text(report_type).upper()
     description = sanitize_text(description)
-    location_zone = sanitize_text(location_zone)
-    contact_email = sanitize_text(contact_email)
-    reported_at_clean = sanitize_text(reported_at) if reported_at else None
+    location_zone = sanitize_text(location_zone, max_len=120)
+    try:
+        clean_email = validate_email(sanitize_text(contact_email, max_len=254))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    reported_at_clean = sanitize_text(reported_at, max_len=64) if reported_at else None
+    conf_clean = sanitize_text(confidential_evidence, max_len=1000) if confidential_evidence else None
 
     if report_type not in ("LOST", "FOUND"):
         raise HTTPException(status_code=400, detail=f"Invalid report_type: {report_type}. Must be 'LOST' or 'FOUND'")
 
-    if not description:
-        raise HTTPException(status_code=400, detail="Description is required.")
+    if not description or len(description) < 5:
+        raise HTTPException(status_code=400, detail="A description of at least 5 characters is required.")
+
+    if not location_zone:
+        raise HTTPException(status_code=400, detail="Location zone is required.")
 
     image_bytes = None
     mime_type = None
-
     if image and image.filename:
         content = await image.read()
         if content:
-            mime_type = image.content_type
             try:
-                validate_image_upload(content_type=mime_type, data=content)
+                mime_type = validate_image_upload(content_type=image.content_type or "", data=content)
             except ValueError as e:
                 raise HTTPException(status_code=400, detail=str(e))
             image_bytes = content
+
+    private_image_bytes = None
+    private_mime_type = None
+    if private_image and private_image.filename:
+        priv_content = await private_image.read()
+        if priv_content:
+            try:
+                private_mime_type = validate_image_upload(content_type=private_image.content_type or "", data=priv_content)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=f"Private evidence photo invalid: {e}")
+            private_image_bytes = priv_content
+
+    report_rate_limiter.record_attempt(client_ip, "create_report")
 
     orchestrator = OrchestratorAgent()
     result = await orchestrator.process_new_report(
         report_type=report_type,
         description=description,
         location_zone=location_zone,
-        contact_email=contact_email,
+        contact_email=clean_email,
         image_bytes=image_bytes,
         mime_type=mime_type,
         reported_at=reported_at_clean,
+        confidential_evidence=conf_clean,
+        private_image_bytes=private_image_bytes,
+        private_mime_type=private_mime_type,
     )
 
     if "error" in result:
@@ -290,11 +343,16 @@ async def create_report(
 @app.post("/api/matches/{match_id}/questions")
 async def get_verification_questions(
     match_id: str,
+    request: Request,
     body: Optional[dict] = Body(None),
+    authorization: Optional[str] = Header(None),
     x_claim_token: Optional[str] = Header(None),
     x_claim_tokens: Optional[str] = Header(None),
 ):
-    """Generate and persist 3 privacy-safe verification questions from private finder clues."""
+    """
+    Generate and persist 3 privacy-safe verification questions from private finder clues.
+    Requires a valid lost-report claim token and rate-limits question generation.
+    """
     match = get_match_by_id(match_id)
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
@@ -310,12 +368,16 @@ async def get_verification_questions(
     if is_match_locked(match_id):
         raise HTTPException(status_code=429, detail="Verification locked due to repeated failed attempts.")
 
-    claimant_email = (body or {}).get("claimant_email") if isinstance(body, dict) else None
-    tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens)
-    _authorize_claimant_for_match(match.lost_item_id, claimant_email, tokens)
+    tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens, authorization)
+    matched_claim_token = _require_claim_token_for_match(match.lost_item_id, tokens)
+
+    client_ip = _client_key(request)
+    if not question_rate_limiter.is_allowed(f"{client_ip}:{hash_token(matched_claim_token)[:12]}", match_id):
+        raise HTTPException(status_code=429, detail="Too many verification challenge requests. Please wait.")
+    question_rate_limiter.record_attempt(f"{client_ip}:{hash_token(matched_claim_token)[:12]}", match_id)
 
     orchestrator = OrchestratorAgent()
-    result = await orchestrator.generate_verification_challenge(match_id)
+    result = await orchestrator.generate_verification_challenge(match_id, matched_claim_token)
     if "error" in result:
         raise HTTPException(status_code=result.get("error_code", 502), detail=result["error"])
 
@@ -323,6 +385,7 @@ async def get_verification_questions(
         "match_id": match_id,
         "questions": result["questions"],
         "challenge_token": result["challenge_token"],
+        "challenge_expires_at": result["challenge_expires_at"],
         "trace": result.get("trace", []),
     }
 
@@ -331,18 +394,18 @@ async def get_verification_questions(
 async def verify_match(
     match_id: str,
     body: dict = Body(...),
+    authorization: Optional[str] = Header(None),
     x_claim_token: Optional[str] = Header(None),
     x_claim_tokens: Optional[str] = Header(None),
 ):
     """
     Verify ownership against a match.
-    Enforces rate limiting (max 3 attempts per 10 minutes per client),
-    per-match lockout, and claimant/challenge authorization.
+    Strictly requires a valid lost-report claim token AND an active, unexpired,
+    claimant-bound, match-bound, single-use challenge_token.
     """
-    claimant_answers = body.get("claimant_answers", [])
+    claimant_answers = body.get("claimant_answers")
     client_id = sanitize_text(str(body.get("client_id", "anonymous"))) or "anonymous"
-    claimant_email = body.get("claimant_email")
-    challenge_token = body.get("challenge_token")
+    challenge_token = str(body.get("challenge_token") or "").strip()
 
     match = get_match_by_id(match_id)
     if not match:
@@ -362,23 +425,48 @@ async def verify_match(
             detail="Verification for this match is locked due to repeated failed attempts.",
         )
 
-    if not rate_limiter.is_allowed(client_id, match_id):
+    tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens, authorization)
+    matched_claim_token = _require_claim_token_for_match(match.lost_item_id, tokens)
+
+    if not challenge_token:
+        raise HTTPException(status_code=401, detail="A valid challenge_token is required.")
+
+    stored_challenge = get_verification_challenge(match_id)
+    if not stored_challenge:
+        raise HTTPException(status_code=403, detail="No active verification challenge exists for this match.")
+    if stored_challenge.get("used"):
+        raise HTTPException(status_code=409, detail="Challenge token has already been used. Request new questions.")
+    if not secrets.compare_digest(challenge_token, stored_challenge["challenge_token"]):
+        raise HTTPException(status_code=403, detail="Invalid verification challenge token for this match.")
+    if not stored_challenge.get("claim_token_hash") or not secrets.compare_digest(
+        hash_token(matched_claim_token), stored_challenge["claim_token_hash"]
+    ):
+        raise HTTPException(status_code=403, detail="Challenge token does not belong to this claimant.")
+
+    exp_str = stored_challenge.get("expires_at")
+    if exp_str:
+        try:
+            exp_dt = datetime.fromisoformat(exp_str.replace("Z", "+00:00"))
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) > exp_dt:
+                raise HTTPException(status_code=410, detail="Verification challenge token has expired.")
+        except ValueError:
+            pass
+
+    if not isinstance(claimant_answers, list) or len(claimant_answers) < 2:
+        raise HTTPException(status_code=400, detail="Claimant answers must be provided for all verification questions.")
+
+    # Enforce per-claimant and per-client rate limiting
+    rate_key = f"{client_id}:{hash_token(matched_claim_token)[:12]}"
+    if not rate_limiter.is_allowed(rate_key, match_id):
         raise HTTPException(
             status_code=429,
             detail="Too many verification attempts. Please try again later.",
         )
+    rate_limiter.record_attempt(rate_key, match_id)
 
-    tokens = _parse_claim_tokens(x_claim_token, x_claim_tokens)
-    _authorize_claimant_for_match(match.lost_item_id, claimant_email, tokens)
-
-    if challenge_token:
-        stored_challenge = get_verification_challenge(match_id)
-        if not stored_challenge or not secrets.compare_digest(str(challenge_token), stored_challenge["challenge_token"]):
-            raise HTTPException(status_code=403, detail="Invalid or expired verification challenge token.")
-
-    rate_limiter.record_attempt(client_id, match_id)
-
-    sanitized_answers = [sanitize_text(ans) for ans in claimant_answers]
+    sanitized_answers = [sanitize_text(str(ans), max_len=400) for ans in claimant_answers]
 
     orchestrator = OrchestratorAgent()
     result = await orchestrator.process_verification(match_id, sanitized_answers)
@@ -560,8 +648,12 @@ async def run_demo(
     now = datetime.now(timezone.utc).isoformat()
     demo_desc = (
         "Found Silver MacBook Air M2 13-inch protective sleeve and MagSafe 3 charger "
-        "left on a booth table near the Cafeteria coffee counter. Has a small coding club "
-        "sticker on the inner flap and a 67W dual USB-C adapter with blue tape on cable inside the side pouch."
+        "left on a booth table near the Cafeteria coffee counter."
+    )
+    demo_conf = (
+        "Small coding club sticker on the inner flap; "
+        "67W dual USB-C adapter with blue tape on cable inside side pouch; "
+        "custom engraving Vamshi 2024 on bottom of laptop."
     )
 
     orchestrator = OrchestratorAgent()
@@ -573,6 +665,7 @@ async def run_demo(
         image_bytes=None,
         mime_type=None,
         reported_at=now,
+        confidential_evidence=demo_conf,
     )
 
     if "error" in result:
@@ -622,5 +715,7 @@ async def reset_demo(
     conn.commit()
     conn.close()
     rate_limiter.attempts.clear()
+    question_rate_limiter.attempts.clear()
+    report_rate_limiter.attempts.clear()
     seed_demo_data()
     return {"status": "reset", "message": "Demo state reset to 4 baseline campus cases."}

@@ -68,23 +68,48 @@ def test_demo_run_and_reset(client):
 
 
 def test_verification_questions_and_rate_limiter(client):
-    matches = client.get("/api/matches").json()
-    match_id = matches[0]["id"]
+    from db.database import get_item_by_id
 
-    q_res = client.post(f"/api/matches/{match_id}/questions")
-    assert q_res.status_code == 200
-    assert len(q_res.json()["questions"]) == 3
+    matches = client.get("/api/matches").json()
+    match = matches[0]
+    match_id = match["id"]
+    lost_token = get_item_by_id(match["lost_item_id"])["claim_token"]
+
+    # Anonymous verification rejected
+    assert client.post(f"/api/matches/{match_id}/questions").status_code == 401
 
     for _ in range(3):
+        q_res = client.post(
+            f"/api/matches/{match_id}/questions",
+            headers={"X-Claim-Token": lost_token},
+        )
+        assert q_res.status_code == 200
+        q_data = q_res.json()
+        assert len(q_data["questions"]) == 3
         r = client.post(
             f"/api/matches/{match_id}/verify",
-            json={"claimant_answers": ["wrong1", "wrong2", "wrong3"], "client_id": "rate-test-user"},
+            headers={"X-Claim-Token": lost_token},
+            json={
+                "claimant_answers": ["wrong1", "wrong2", "wrong3"],
+                "client_id": "rate-test-user",
+                "challenge_token": q_data["challenge_token"],
+            },
         )
         assert r.status_code == 200
 
+    q_res4 = client.post(
+        f"/api/matches/{match_id}/questions",
+        headers={"X-Claim-Token": lost_token},
+    )
+    assert q_res4.status_code == 200
     blocked = client.post(
         f"/api/matches/{match_id}/verify",
-        json={"claimant_answers": ["wrong1", "wrong2", "wrong3"], "client_id": "rate-test-user"},
+        headers={"X-Claim-Token": lost_token},
+        json={
+            "claimant_answers": ["wrong1", "wrong2", "wrong3"],
+            "client_id": "rate-test-user",
+            "challenge_token": q_res4.json()["challenge_token"],
+        },
     )
     assert blocked.status_code == 429
 
@@ -163,6 +188,10 @@ def test_full_end_to_end_found_first_image_auth_recovery_and_logs(client):
     assert client.post(
         f"/api/matches/{match_id}/questions",
         json={"claimant_email": "wrong.person@campus.edu"},
+    ).status_code == 401
+    assert client.post(
+        f"/api/matches/{match_id}/questions",
+        headers={"X-Claim-Token": "wrong-token"},
     ).status_code == 403
 
     q_res = client.post(

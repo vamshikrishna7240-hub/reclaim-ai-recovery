@@ -135,6 +135,9 @@ def init_db() -> None:
             match_id TEXT PRIMARY KEY,
             questions_json TEXT NOT NULL,
             challenge_token TEXT NOT NULL,
+            claim_token_hash TEXT,
+            expires_at TEXT,
+            used INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         )
     """)
@@ -156,6 +159,18 @@ def init_db() -> None:
     item_cols = {r[1] for r in cursor.execute("PRAGMA table_info(items)").fetchall()}
     if "claim_token" not in item_cols:
         cursor.execute("ALTER TABLE items ADD COLUMN claim_token TEXT")
+    if "confidential_evidence" not in item_cols:
+        cursor.execute("ALTER TABLE items ADD COLUMN confidential_evidence TEXT")
+    if "private_image_b64" not in item_cols:
+        cursor.execute("ALTER TABLE items ADD COLUMN private_image_b64 TEXT")
+
+    chal_cols = {r[1] for r in cursor.execute("PRAGMA table_info(verification_challenges)").fetchall()}
+    if "claim_token_hash" not in chal_cols:
+        cursor.execute("ALTER TABLE verification_challenges ADD COLUMN claim_token_hash TEXT")
+    if "expires_at" not in chal_cols:
+        cursor.execute("ALTER TABLE verification_challenges ADD COLUMN expires_at TEXT")
+    if "used" not in chal_cols:
+        cursor.execute("ALTER TABLE verification_challenges ADD COLUMN used INTEGER NOT NULL DEFAULT 0")
 
     match_cols = {r[1] for r in cursor.execute("PRAGMA table_info(matches)").fetchall()}
     if "recovery_token" not in match_cols:
@@ -219,8 +234,9 @@ def insert_item(
             id, report_type, item_name, category, brand, primary_color,
             distinguishing_marks, public_summary, hidden_verification_facts,
             location_zone, reported_at, contact_email, image_b64,
-            embedding_json, status, handoff_pin, claim_token
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            embedding_json, status, handoff_pin, claim_token,
+            confidential_evidence, private_image_b64
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         item_id,
         item["report_type"],
@@ -239,6 +255,8 @@ def insert_item(
         item.get("status", "OPEN"),
         item.get("handoff_pin"),
         item.get("claim_token") or secrets.token_urlsafe(24),
+        item.get("confidential_evidence"),
+        item.get("private_image_b64"),
     ))
 
     conn.commit()
@@ -349,28 +367,39 @@ def find_existing_match(lost_item_id: str, found_item_id: str) -> Optional[Match
     return None
 
 
-def save_verification_challenge(match_id: str, questions: list[str], challenge_token: str) -> None:
-    """Persist the 3 challenge questions and token for a match."""
+def save_verification_challenge(
+    match_id: str,
+    questions: list[str],
+    challenge_token: str,
+    claim_token_hash: str,
+    expires_at: str,
+) -> None:
+    """Persist the 3 challenge questions bound to match_id, claimant claim_token_hash, and expiry."""
     created_at = datetime.now(timezone.utc).isoformat()
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(
         """
-        INSERT INTO verification_challenges (match_id, questions_json, challenge_token, created_at)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO verification_challenges (
+            match_id, questions_json, challenge_token, claim_token_hash, expires_at, used, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, 0, ?)
         ON CONFLICT(match_id) DO UPDATE SET
             questions_json = excluded.questions_json,
             challenge_token = excluded.challenge_token,
+            claim_token_hash = excluded.claim_token_hash,
+            expires_at = excluded.expires_at,
+            used = 0,
             created_at = excluded.created_at
         """,
-        (match_id, json.dumps(questions), challenge_token, created_at),
+        (match_id, json.dumps(questions), challenge_token, claim_token_hash, expires_at, created_at),
     )
     conn.commit()
     conn.close()
 
 
 def get_verification_challenge(match_id: str) -> Optional[dict]:
-    """Retrieve stored challenge questions and token for a match."""
+    """Retrieve stored challenge questions, binding hash, expiry, and usage status for a match."""
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM verification_challenges WHERE match_id = ?", (match_id,))
@@ -382,8 +411,20 @@ def get_verification_challenge(match_id: str) -> Optional[dict]:
         "match_id": row["match_id"],
         "questions": json.loads(row["questions_json"]),
         "challenge_token": row["challenge_token"],
+        "claim_token_hash": row["claim_token_hash"],
+        "expires_at": row["expires_at"],
+        "used": bool(row["used"]),
         "created_at": row["created_at"],
     }
+
+
+def mark_verification_challenge_used(match_id: str) -> None:
+    """Consume a challenge token so it cannot be replayed."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE verification_challenges SET used = 1 WHERE match_id = ?", (match_id,))
+    conn.commit()
+    conn.close()
 
 
 def increment_match_failed_attempts(match_id: str, max_total_attempts: int = 5) -> tuple[int, bool]:

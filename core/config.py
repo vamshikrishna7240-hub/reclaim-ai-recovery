@@ -26,3 +26,4 @@ EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001").stri
 MAX_IMAGE_BYTES: int = 4 * 1024 * 1024  # 4 MB
 ALLOWED_MIME_TYPES: set[str] = {"image/jpeg", "image/png", "image/webp"}
 PIN_TTL_HOURS: int = 24
+CHALLENGE_TTL_MINUTES: int = 15

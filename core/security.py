@@ -1,3 +1,4 @@
+import hashlib
 import html
 import re
 import time
@@ -6,16 +7,57 @@ from typing import Dict, Iterable, List
 from core.config import ALLOWED_MIME_TYPES, MAX_IMAGE_BYTES
 
 
-def validate_image_upload(content_type: str, data: bytes) -> None:
-    """Validate image MIME type and size limit (max 4 MB). Raises ValueError on failure."""
-    if not content_type or content_type.lower() not in ALLOWED_MIME_TYPES:
-        raise ValueError(
-            f"Invalid image type '{content_type}'. Allowed types: {', '.join(sorted(ALLOWED_MIME_TYPES))}"
-        )
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def detect_image_mime_from_bytes(data: bytes) -> str:
+    """Inspect magic bytes to determine real image MIME type without trusting headers."""
+    if not data or len(data) < 12:
+        return ""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
+
+
+def validate_image_upload(content_type: str, data: bytes) -> str:
+    """
+    Validate image size, claimed MIME type, and actual binary magic bytes.
+    Returns the verified MIME type or raises ValueError on failure.
+    """
+    if not data:
+        raise ValueError("Uploaded image file is empty.")
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError(
             f"Image size ({len(data)} bytes) exceeds max permitted size of {MAX_IMAGE_BYTES} bytes."
         )
+    claimed = (content_type or "").lower().strip()
+    if claimed not in ALLOWED_MIME_TYPES:
+        raise ValueError(
+            f"Invalid image type '{content_type}'. Allowed types: {', '.join(sorted(ALLOWED_MIME_TYPES))}"
+        )
+    detected = detect_image_mime_from_bytes(data)
+    if not detected or detected not in ALLOWED_MIME_TYPES:
+        raise ValueError("Uploaded file bytes do not match a valid JPEG, PNG, or WEBP image.")
+    if detected != claimed:
+        raise ValueError(f"Image header mismatch: claimed '{claimed}' but file bytes are '{detected}'.")
+    return detected
+
+
+def validate_email(email: str) -> str:
+    """Validate basic email format; raises ValueError if invalid."""
+    clean = (email or "").strip()
+    if not clean or len(clean) > 254 or not EMAIL_REGEX.match(clean):
+        raise ValueError("A valid contact email address is required.")
+    return clean
+
+
+def hash_token(token: str) -> str:
+    """Return SHA-256 hex digest of a secret token for safe storage/binding."""
+    return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
 
 
 def sanitize_text(text: str, max_len: int = 1000) -> str:
@@ -51,7 +93,6 @@ def redact_private_clues(text: str, hidden_facts: Iterable[str]) -> str:
         if len(clean_fact) < 4:
             continue
         sanitized = re.sub(re.escape(clean_fact), "[redacted detail]", sanitized, flags=re.IGNORECASE)
-        # Also redact significant 3+ word subphrases from the private fact
         words = [w for w in re.findall(r"[A-Za-z0-9'-]+", clean_fact) if len(w) > 2]
         if len(words) >= 3:
             for idx in range(len(words) - 2):
@@ -72,27 +113,29 @@ def filter_genuinely_private_facts(
     public_tokens = {w for w in re.findall(r"[a-z0-9]+", public_blob) if len(w) > 2}
 
     private_facts: list[str] = []
+    seen_norm: set[str] = set()
     for fact in hidden_facts or []:
         f_clean = (fact or "").strip()
         if len(f_clean) < 6:
             continue
-        if f_clean.lower() in public_blob:
+        norm = " ".join(f_clean.lower().split())
+        if norm in seen_norm or norm in public_blob:
             continue
-        fact_tokens = {w for w in re.findall(r"[a-z0-9]+", f_clean.lower()) if len(w) > 2}
+        fact_tokens = {w for w in re.findall(r"[a-z0-9]+", norm) if len(w) > 2}
         if not fact_tokens:
             continue
-        # Reject facts whose informative tokens are completely contained in public text
         novel_tokens = fact_tokens - public_tokens
         if not novel_tokens:
             continue
+        seen_norm.add(norm)
         private_facts.append(f_clean)
     return private_facts
 
 
 class SlidingWindowRateLimiter:
     """
-    In-memory rate limiter tracking attempts per client_id:item_id
-    with max attempts allowed within a sliding window (default 3 attempts per 10 minutes).
+    In-memory rate limiter tracking attempts per client_id:scope_id
+    with max attempts allowed within a sliding window.
     """
 
     def __init__(self, max_attempts: int = 3, window_seconds: int = 600):

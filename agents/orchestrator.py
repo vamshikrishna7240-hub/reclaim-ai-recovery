@@ -1,15 +1,19 @@
 import json
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from core.config import CHALLENGE_TTL_MINUTES
 from core.gemini_client import GeminiRateLimitError, GeminiService, GeminiServiceError
+from core.security import hash_token
 from db.database import (
     get_item_by_id,
     get_match_by_id,
     get_verification_challenge,
     insert_item,
     log_agent_event,
+    mark_verification_challenge_used,
     save_verification_challenge,
     update_match_status,
 )
@@ -67,6 +71,9 @@ class OrchestratorAgent:
         image_bytes: Optional[bytes] = None,
         mime_type: Optional[str] = None,
         reported_at: Optional[str] = None,
+        confidential_evidence: Optional[str] = None,
+        private_image_bytes: Optional[bytes] = None,
+        private_mime_type: Optional[str] = None,
     ) -> dict:
         """
         Process a new lost/found report submission through Orchestrator -> Intake -> Matcher.
@@ -92,6 +99,9 @@ class OrchestratorAgent:
                 image_bytes=image_bytes,
                 mime_type=mime_type,
                 reported_at=reported_at,
+                confidential_evidence=confidential_evidence,
+                private_image_bytes=private_image_bytes,
+                private_mime_type=private_mime_type,
             )
             latency_ms = int((time.time() - start_time) * 1000)
 
@@ -185,7 +195,7 @@ class OrchestratorAgent:
         }
 
     def _load_full_found_item(self, found_item_id: str) -> Optional[dict]:
-        """Fetch internal found item record including hidden_verification_facts."""
+        """Fetch internal found item record including hidden_verification_facts and confidential evidence."""
         row = get_item_by_id(found_item_id)
         if not row:
             return None
@@ -196,8 +206,11 @@ class OrchestratorAgent:
             item["hidden_verification_facts"] = []
         return item
 
-    async def generate_verification_challenge(self, match_id: str) -> dict:
-        """Generate and persist 3 ownership challenge questions strictly from private finder clues."""
+    async def generate_verification_challenge(self, match_id: str, claim_token: str) -> dict:
+        """
+        Generate and persist 3 ownership challenge questions strictly from private finder clues,
+        bound to match_id, claimant claim_token_hash, and expiry.
+        """
         self.trace = []
         match = get_match_by_id(match_id)
         if not match:
@@ -235,7 +248,14 @@ class OrchestratorAgent:
 
         latency_ms = int((time.time() - start_time) * 1000)
         challenge_token = secrets.token_urlsafe(24)
-        save_verification_challenge(match_id, questions, challenge_token)
+        expires_at = (datetime.now(timezone.utc) + timedelta(minutes=CHALLENGE_TTL_MINUTES)).isoformat()
+        save_verification_challenge(
+            match_id=match_id,
+            questions=questions,
+            challenge_token=challenge_token,
+            claim_token_hash=hash_token(claim_token),
+            expires_at=expires_at,
+        )
 
         self._log_event(
             AgentTraceEvent(
@@ -252,6 +272,7 @@ class OrchestratorAgent:
             "match_id": match_id,
             "questions": questions,
             "challenge_token": challenge_token,
+            "challenge_expires_at": expires_at,
             "trace": self.trace,
         }
 
@@ -262,31 +283,27 @@ class OrchestratorAgent:
     ) -> dict:
         """
         Process an ownership verification claim using persisted challenge questions
-        and genuinely private finder evidence, followed by RecoveryAgent on pass.
+        and server-side scoring, followed by RecoveryAgent on pass.
         """
         self.trace = []
 
         match = get_match_by_id(match_id)
         if not match:
-            self._log_event(AgentTraceEvent(
-                agent_name="OrchestratorAgent",
-                latency_ms=0,
-                action="process_verification",
-                status="FAILED",
-                detail=f"Match {match_id[:8]} not found",
-            ))
+            self._log_event(AgentTraceEvent("OrchestratorAgent", 0, "process_verification", "FAILED", f"Match {match_id[:8]} not found"))
             return {"error": "Match not found", "error_code": 404, "trace": self.trace}
 
         found_item = self._load_full_found_item(match.found_item_id)
         if not found_item:
-            self._log_event(AgentTraceEvent(
-                agent_name="OrchestratorAgent",
-                latency_ms=0,
-                action="process_verification",
-                status="FAILED",
-                detail="Found item not found",
-            ))
+            self._log_event(AgentTraceEvent("OrchestratorAgent", 0, "process_verification", "FAILED", "Found item not found"))
             return {"error": "Found item not found", "error_code": 404, "trace": self.trace}
+
+        challenge = get_verification_challenge(match_id)
+        if not challenge or not challenge.get("questions"):
+            return {"error": "Active verification challenge not found. Request questions first.", "error_code": 403, "trace": self.trace}
+
+        questions = challenge["questions"]
+        # Consume challenge token immediately to prevent replay
+        mark_verification_challenge_used(match_id)
 
         self._log_event(
             AgentTraceEvent(
@@ -298,48 +315,6 @@ class OrchestratorAgent:
             ),
             item_id=match_id,
         )
-
-        challenge = get_verification_challenge(match_id)
-        if challenge and len(challenge.get("questions", [])) == 3:
-            questions = challenge["questions"]
-        else:
-            start_time = time.time()
-            try:
-                questions = await self.verifier.generate_questions(found_item)
-            except InsufficientEvidenceError as e:
-                latency_ms = int((time.time() - start_time) * 1000)
-                update_match_status(match_id, "MANUAL_REVIEW_REQUIRED")
-                self._log_event(
-                    AgentTraceEvent("VerificationAgent", latency_ms, "manual_review_required", "MANUAL_REVIEW", str(e)),
-                    item_id=match_id,
-                )
-                return {"error": str(e), "error_code": 422, "manual_review_required": True, "trace": self.trace}
-            except GeminiRateLimitError as e:
-                latency_ms = int((time.time() - start_time) * 1000)
-                self._log_event(
-                    AgentTraceEvent("VerificationAgent", latency_ms, "generate_questions", "RATE_LIMITED", str(e)),
-                    item_id=match_id,
-                )
-                return {"error": str(e), "error_code": 429, "trace": self.trace}
-            except GeminiServiceError as e:
-                latency_ms = int((time.time() - start_time) * 1000)
-                self._log_event(
-                    AgentTraceEvent("VerificationAgent", latency_ms, "generate_questions", "FAILED", str(e)),
-                    item_id=match_id,
-                )
-                return {"error": str(e), "error_code": 502, "trace": self.trace}
-            latency_ms = int((time.time() - start_time) * 1000)
-            save_verification_challenge(match_id, questions, secrets.token_urlsafe(24))
-            self._log_event(
-                AgentTraceEvent(
-                    agent_name="VerificationAgent",
-                    latency_ms=latency_ms,
-                    action="generate_questions",
-                    status="SUCCESS",
-                    detail="Generated 3 ownership verification questions",
-                ),
-                item_id=match_id,
-            )
 
         start_time = time.time()
         try:

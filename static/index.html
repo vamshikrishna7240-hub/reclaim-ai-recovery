@@ -448,10 +448,18 @@
                 </div>
 
                 <div>
-                  <label for="description" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Description &amp; Identifying Details</label>
-                  <textarea id="description" name="description" rows="4" required
-                    placeholder="Describe brand, color, model, stickers, scratches, or contents inside a case or bag. Specific details are protected and used to verify ownership..."
-                    class="w-full rounded-md border border-[#27272A] bg-[#09090B] p-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition resize-y min-h-[108px]"></textarea>
+                  <label for="description" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Description &amp; Visible Details</label>
+                  <textarea id="description" name="description" rows="3" required
+                    placeholder="Describe brand, color, model, general condition, and where it was lost or found..."
+                    class="w-full rounded-md border border-[#27272A] bg-[#09090B] p-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition resize-y min-h-[92px]"></textarea>
+                </div>
+
+                <div>
+                  <label for="confidential_evidence" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Confidential Verification Details (Optional)</label>
+                  <textarea id="confidential_evidence" name="confidential_evidence" rows="2"
+                    placeholder="Private details never shown publicly (stickers inside case, contents, engraving, lockscreen, serial note)..."
+                    class="w-full rounded-md border border-[#27272A] bg-[#09090B] p-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition resize-y min-h-[72px]"></textarea>
+                  <p class="text-[11px] text-[#94949E] mt-1.5">Used strictly to generate private ownership questions; never published.</p>
                 </div>
 
                 <div>
@@ -481,6 +489,12 @@
                       <button type="button" onclick="clearSelectedImage()" class="text-[12px] text-[#A1A1AA] hover:text-[#FAFAFA] px-2 py-1 rounded border border-[#27272A] hover:border-[#3F3F46] ui-transition">Remove</button>
                     </div>
                   </div>
+                </div>
+
+                <div>
+                  <label for="private_image" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Private Evidence Photo (Optional — never shown publicly)</label>
+                  <input id="private_image" name="private_image" type="file" accept="image/jpeg,image/png,image/webp"
+                    class="block w-full text-[12px] text-[#A1A1AA] file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-[#27272A] file:bg-[#09090B] file:text-[12px] file:font-medium file:text-[#FAFAFA] hover:file:border-[#3F3F46] cursor-pointer" />
                 </div>
 
                 <div class="pt-1 flex items-center justify-end gap-3">
@@ -1521,6 +1535,15 @@
             <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A]">${escapeHtml(item.category)}</span>
             <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A]">${escapeHtml(item.location_zone)}</span>
           </div>
+          ${data.claim_token ? `
+            <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A] space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] text-[#94949E]">Private Claim Token (save for verification)</span>
+                <button type="button" onclick="copyPin('${escapeHtml(data.claim_token)}', this)" class="text-[11px] text-[#FAFAFA] hover:underline">Copy</button>
+              </div>
+              <p class="font-mono text-[11px] text-[#FAFAFA] break-all">${escapeHtml(data.claim_token)}</p>
+            </div>
+          ` : ''}
           <div class="pt-2 border-t border-[#27272A] flex items-center justify-between">
             <span class="text-[12px] text-[#A1A1AA]">${matchCount ? `${matchCount} potential match${matchCount > 1 ? 'es' : ''} found` : 'No immediate matches yet'}</span>
             ${matchCount ? `<button type="button" onclick="switchView('matches')" class="text-[12px] font-medium text-[#FAFAFA] hover:underline">Review matches</button>` : ''}
@@ -1546,12 +1569,40 @@
       const modal = document.getElementById('verifyModal');
       const body = document.getElementById('modalBody');
       modal.classList.remove('hidden');
+
+      const matchToken = getClaimTokenForMatch(matchId);
+      if (!matchToken) {
+        body.innerHTML = `
+          <form id="claimTokenPromptForm" class="space-y-4">
+            <p class="text-[12px] text-[#A1A1AA] leading-relaxed">
+              Ownership verification requires the private claim token issued when the lost report was submitted.
+            </p>
+            <div>
+              <label for="manualClaimToken" class="block text-[12px] font-medium text-[#FAFAFA] mb-1.5">Lost Report Claim Token</label>
+              <input id="manualClaimToken" type="password" required placeholder="Paste your private claim token"
+                class="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] font-mono text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
+            </div>
+            <div class="pt-1 flex items-center justify-end gap-2.5">
+              <button type="button" onclick="closeModal()" class="px-3.5 h-9 rounded-md border border-[#27272A] text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA]">Cancel</button>
+              <button type="submit" class="px-4 h-9 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium">Continue</button>
+            </div>
+          </form>`;
+        document.getElementById('claimTokenPromptForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const entered = document.getElementById('manualClaimToken').value.trim();
+          const matchObj = allMatches.find(m => m.id === matchId);
+          if (entered && matchObj?.lost_item_id) {
+            saveClaimToken(matchObj.lost_item_id, entered);
+          }
+          openVerifyModal(matchId);
+        });
+        return;
+      }
+
       body.innerHTML = `<p class="text-[13px] text-[#A1A1AA]">Generating private ownership challenge questions...</p>`;
 
       try {
-        const matchToken = getClaimTokenForMatch(matchId);
-        const headers = { 'Content-Type': 'application/json' };
-        if (matchToken) headers['X-Claim-Token'] = matchToken;
+        const headers = { 'Content-Type': 'application/json', 'X-Claim-Token': matchToken };
         const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/questions`, {
           method: 'POST',
           headers,
