@@ -1478,11 +1478,12 @@ def seed_demo_data() -> None:
                 """
                 UPDATE matches
                 SET visual_match_notes = ?, match_reasoning = ?
-                WHERE LOWER(visual_match_notes) LIKE '%astronaut%'
+                WHERE LOWER(visual_match_notes) LIKE ?
                 """,
                 (
                     "Both are black Sony over-ear wireless headphones with a matching hard carrying case and similar wear pattern.",
                     "Item category, brand, color, and overall accessory profile align closely.",
+                    "%astronaut%",
                 ),
                 is_pg,
             )
