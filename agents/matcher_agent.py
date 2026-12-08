@@ -276,13 +276,27 @@ class DetectiveMatcherAgent:
                 + list(found_item.get("hidden_verification_facts") or [])
             )
 
+            img_signal = (
+                "Visual photo comparison included"
+                if (target_image_bytes or cand_img)
+                else "Text & attribute comparison (no photos attached)"
+            )
+            vis_notes = redact_private_clues(eval_result.visual_match_notes, combined_secrets)
+            spat_notes = redact_private_clues(eval_result.spatial_temporal_notes, combined_secrets)
+            reasoning = redact_private_clues(eval_result.match_reasoning, combined_secrets)
+
+            if img_signal.lower() not in vis_notes.lower():
+                vis_notes = f"{vis_notes.rstrip('. ')}. ({img_signal}; pre-filter similarity {score_info:.2f})"
+            if temp_note and temp_note.split(" ")[0].lower() not in spat_notes.lower():
+                spat_notes = f"{spat_notes.rstrip('. ')}. {temp_note}"
+
             return {
                 "lost_item": lost_item,
                 "found_item": found_item,
                 "confidence_score": min(100, max(0, eval_result.confidence_score)),
-                "visual_match_notes": redact_private_clues(eval_result.visual_match_notes, combined_secrets),
-                "spatial_temporal_notes": redact_private_clues(eval_result.spatial_temporal_notes, combined_secrets),
-                "match_reasoning": redact_private_clues(eval_result.match_reasoning, combined_secrets),
+                "visual_match_notes": vis_notes,
+                "spatial_temporal_notes": spat_notes,
+                "match_reasoning": reasoning,
             }
 
         results = await asyncio.gather(*[evaluate_candidate(c) for c in top_candidates])

@@ -570,3 +570,220 @@ def test_clue_redaction_untrusted_delimiters_and_embedding_cache():
     v2 = asyncio.run(svc.embed_text("  black   sony headphones "))
     assert v1 == v2 == [0.1, 0.2, 0.3]
     assert calls["count"] == 1
+
+
+def test_staff_desk_auth_manual_review_notifications_and_5_agent_logs(mocked_client, monkeypatch):
+    mocked_client.post("/api/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+
+    # Staff desk requires valid staff token
+    assert mocked_client.get("/api/staff/desk").status_code == 401
+    assert mocked_client.get("/api/staff/desk", headers={"X-Staff-Token": "wrong"}).status_code == 403
+    desk_res = mocked_client.get("/api/staff/desk", headers={"X-Staff-Token": STAFF_TOKEN})
+    assert desk_res.status_code == 200
+    assert "counts" in desk_res.json()
+    assert "handoff_pin" not in str(desk_res.json())
+
+    # Create a MANUAL_REVIEW_REQUIRED match (weak private evidence)
+    async def mock_generate(self, prompt, response_schema, **kwargs):
+        if response_schema is IntakeExtraction:
+            return IntakeExtraction(
+                item_name="Silver Casio Watch",
+                category="Accessories",
+                brand="Casio",
+                primary_color="Silver",
+                distinguishing_marks="Casio Silver",
+                public_summary="Silver Casio watch near Hostel.",
+                hidden_verification_facts=["Casio", "Silver"],
+            )
+        if response_schema is MatchEvaluation:
+            return MatchEvaluation(
+                confidence_score=86,
+                visual_match_notes="Both are silver Casio watches.",
+                spatial_temporal_notes="Hostel zone.",
+                match_reasoning="Matching watch brand and color.",
+            )
+        raise AssertionError(f"Unexpected schema {response_schema}")
+
+    async def mock_embed(self, text):
+        return [0.5, 0.4, 0.3, 0.2, 0.1, 0.2, 0.3, 0.4]
+
+    monkeypatch.setattr(GeminiService, "generate_structured", mock_generate)
+    monkeypatch.setattr(GeminiService, "embed_text", mock_embed)
+
+    f_res = mocked_client.post(
+        "/api/reports",
+        data={
+            "report_type": "FOUND",
+            "description": "Found silver Casio watch near Hostel.",
+            "location_zone": "Hostel",
+            "contact_email": "watch.finder@campus.edu",
+        },
+    ).json()
+    l_res = mocked_client.post(
+        "/api/reports",
+        data={
+            "report_type": "LOST",
+            "description": "Lost silver Casio watch near Hostel.",
+            "location_zone": "Hostel",
+            "contact_email": "watch.owner@campus.edu",
+        },
+    ).json()
+    match_id = l_res["matches"][0]["id"]
+    found_token = f_res["claim_token"]
+    lost_token = l_res["claim_token"]
+
+    # Automated verification routes insufficient evidence to MANUAL_REVIEW_REQUIRED
+    assert mocked_client.post(
+        f"/api/matches/{match_id}/questions",
+        headers={"X-Claim-Token": lost_token},
+    ).status_code == 422
+
+    # Manual review requires staff auth & mandatory audit reason
+    assert mocked_client.post(
+        f"/api/matches/{match_id}/manual-review",
+        json={"decision": "APPROVE", "audit_reason": "Checked student ID in person"},
+    ).status_code == 401
+    assert mocked_client.post(
+        f"/api/matches/{match_id}/manual-review",
+        headers={"X-Staff-Token": STAFF_TOKEN},
+        json={"decision": "APPROVE", "audit_reason": "ok"},
+    ).status_code == 400
+
+    # Staff approves manual review -> issues expiring PIN & notifies both owner and finder
+    app_res = mocked_client.post(
+        f"/api/matches/{match_id}/manual-review",
+        headers={"X-Staff-Token": STAFF_TOKEN},
+        json={
+            "decision": "APPROVE",
+            "audit_reason": "Verified purchase receipt and watch serial at Security Desk.",
+            "staff_id": "officer-42",
+        },
+    )
+    assert app_res.status_code == 200
+    pin = app_res.json()["handoff"]["handoff_pin"]
+
+    owner_notifs = mocked_client.get("/api/notifications", headers={"X-Claim-Token": lost_token}).json()
+    finder_notifs = mocked_client.get("/api/notifications", headers={"X-Claim-Token": found_token}).json()
+    assert any("Manual review approved" in n["title"] for n in owner_notifs)
+    assert any("Manual review approved" in n["title"] for n in finder_notifs)
+
+    # Complete recovery via PIN redemption marks match + both items RECOVERED
+    red_res = mocked_client.post(
+        f"/api/matches/{match_id}/redeem",
+        headers={"X-Staff-Token": STAFF_TOKEN},
+        json={"pin": pin, "staff_id": "officer-42"},
+    )
+    assert red_res.status_code == 200
+    assert red_res.json()["status"] == "RECOVERED"
+    assert db.get_match_by_id(match_id).status == "RECOVERED"
+    assert db.get_item_by_id(l_res["item"]["id"])["status"] == "RECOVERED"
+    assert db.get_item_by_id(f_res["item"]["id"])["status"] == "RECOVERED"
+
+    # Both owner and finder receive recovery-completed notifications
+    owner_notifs_after = mocked_client.get("/api/notifications", headers={"X-Claim-Token": lost_token}).json()
+    finder_notifs_after = mocked_client.get("/api/notifications", headers={"X-Claim-Token": found_token}).json()
+    assert any("Recovery completed" in n["title"] for n in owner_notifs_after)
+    assert any("returned to owner" in n["title"] for n in finder_notifs_after)
+
+    # Sanitized 5-agent audit history includes status & detail for all 5 agents
+    logs = mocked_client.get("/api/audit-logs").json()
+    assert {l["agent_name"] for l in logs} >= {
+        "OrchestratorAgent",
+        "IntakeAgent",
+        "DetectiveMatcherAgent",
+        "VerificationAgent",
+        "RecoveryAgent",
+    }
+    assert all("status" in l and "detail" in l for l in logs)
+    assert pin not in str(logs)
+
+
+def test_manual_review_rejection_notifies_both_parties(mocked_client, monkeypatch):
+    mocked_client.post("/api/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+    match = mocked_client.get("/api/matches").json()[0]
+    match_id = match["id"]
+    lost_token = db.get_item_by_id(match["lost_item_id"])["claim_token"]
+    found_token = db.get_item_by_id(match["found_item_id"])["claim_token"]
+
+    rej_res = mocked_client.post(
+        f"/api/matches/{match_id}/manual-review",
+        headers={"X-Staff-Token": STAFF_TOKEN},
+        json={"decision": "REJECT", "audit_reason": "Claimant serial number did not match item at desk.", "staff_id": "officer-9"},
+    )
+    assert rej_res.status_code == 200
+    assert rej_res.json()["status"] == "REJECTED"
+    assert db.get_match_by_id(match_id).status == "REJECTED"
+
+    owner_notifs = mocked_client.get("/api/notifications", headers={"X-Claim-Token": lost_token}).json()
+    finder_notifs = mocked_client.get("/api/notifications", headers={"X-Claim-Token": found_token}).json()
+    assert any("rejected" in n["title"].lower() for n in owner_notifs)
+    assert any("declined" in n["title"].lower() for n in finder_notifs)
+
+
+def test_concurrent_pin_redemption_and_competing_claims_prevented(mocked_client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    mocked_client.post("/api/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+    base_match = mocked_client.get("/api/matches").json()[0]
+    match_a = base_match["id"]
+    found_id = base_match["found_item_id"]
+
+    # Insert a competing LOST item and competing match B on the same found_item_id
+    competing_lost_token = "competing-claim-token"
+    competing_lost_id = db.insert_item({
+        "report_type": "LOST",
+        "item_name": "Competing Black Sony Headphones",
+        "category": "Electronics",
+        "brand": "Sony",
+        "primary_color": "Black",
+        "distinguishing_marks": "Similar black headphones",
+        "public_summary": "Lost black Sony headphones near Library.",
+        "hidden_verification_facts": ["Astronaut sticker", "Silver cable", "Left hinge scuff"],
+        "location_zone": "Central Library",
+        "reported_at": datetime.now(timezone.utc).isoformat(),
+        "contact_email": "competing.claimant@campus.edu",
+        "embedding_json": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+        "claim_token": competing_lost_token,
+    })
+    match_b = db.insert_match(
+        lost_item_id=competing_lost_id,
+        found_item_id=found_id,
+        confidence_score=85,
+        visual_match_notes="Similar Sony headphones.",
+        spatial_temporal_notes="Same library zone.",
+        match_reasoning="Competing candidate.",
+    )
+
+    # Approve Match A via manual review -> issues PIN and closes competing Match B
+    app_res = mocked_client.post(
+        f"/api/matches/{match_a}/manual-review",
+        headers={"X-Staff-Token": STAFF_TOKEN},
+        json={"decision": "APPROVE", "audit_reason": "Primary owner confirmed at desk.", "staff_id": "officer-1"},
+    )
+    assert app_res.status_code == 200
+    pin = app_res.json()["handoff"]["handoff_pin"]
+
+    # Competing Match B is rejected and cannot be verified or approved
+    assert db.get_match_by_id(match_b).status == "REJECTED"
+    assert mocked_client.post(
+        f"/api/matches/{match_b}/questions",
+        headers={"X-Claim-Token": competing_lost_token},
+    ).status_code == 409
+    assert mocked_client.post(
+        f"/api/matches/{match_b}/manual-review",
+        headers={"X-Staff-Token": STAFF_TOKEN},
+        json={"decision": "APPROVE", "audit_reason": "Attempt duplicate approval"},
+    ).status_code == 409
+
+    # Concurrent PIN redemption: two threads race to redeem the exact same PIN
+    def attempt_redeem():
+        return mocked_client.post(
+            f"/api/matches/{match_a}/redeem",
+            headers={"X-Staff-Token": STAFF_TOKEN},
+            json={"pin": pin, "staff_id": "officer-concurrent"},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        codes = sorted(list(pool.map(lambda _: attempt_redeem(), range(2))))
+
+    assert codes == [200, 409]

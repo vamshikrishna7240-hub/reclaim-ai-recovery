@@ -14,6 +14,7 @@ from db.database import (
     insert_item,
     log_agent_event,
     mark_verification_challenge_used,
+    reject_competing_matches,
     save_verification_challenge,
     update_match_status,
 )
@@ -60,7 +61,14 @@ class OrchestratorAgent:
         """Append to live trace and optionally persist sanitized audit log."""
         self.trace.append(event.to_dict())
         if item_id:
-            log_agent_event(item_id, event.agent_name, event.action, event.latency_ms)
+            log_agent_event(
+                item_id,
+                event.agent_name,
+                event.action,
+                event.latency_ms,
+                status=event.status,
+                detail=event.detail,
+            )
 
     async def process_new_report(
         self,
@@ -113,7 +121,14 @@ class OrchestratorAgent:
             extraction_result["id"] = item_id
             extraction_result["contact_email"] = contact_email
 
-            log_agent_event(item_id, "OrchestratorAgent", "start_report_pipeline", 1)
+            log_agent_event(
+                item_id,
+                "OrchestratorAgent",
+                "start_report_pipeline",
+                1,
+                status="SUCCESS",
+                detail=f"Initiated {report_type} workflow in {location_zone}",
+            )
             self._log_event(
                 AgentTraceEvent(
                     agent_name="IntakeAgent",
@@ -370,6 +385,7 @@ class OrchestratorAgent:
 
         start_time = time.time()
         handoff_receipt = self.recovery.initiate_handoff(match_id, lost_item, found_item)
+        reject_competing_matches(match_id, lost_item["id"], found_item["id"])
         latency_ms = int((time.time() - start_time) * 1000)
 
         self._log_event(
@@ -379,6 +395,16 @@ class OrchestratorAgent:
                 action="initiate_handoff",
                 status="SUCCESS",
                 detail="Issued expiring single-use 6-digit handoff PIN and dispatched scoped recovery notice",
+            ),
+            item_id=match_id,
+        )
+        self._log_event(
+            AgentTraceEvent(
+                agent_name="OrchestratorAgent",
+                latency_ms=latency_ms,
+                action="complete_verification",
+                status="SUCCESS",
+                detail="Completed verification and handoff authorization",
             ),
             item_id=match_id,
         )

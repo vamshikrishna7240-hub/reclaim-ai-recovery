@@ -24,10 +24,12 @@ from core.security import (
 )
 from db import database as db
 from db.database import (
+    create_notification,
     get_item_by_id,
     get_match_by_id,
     get_match_recovery_record,
     get_verification_challenge,
+    has_competing_active_claim,
     increment_match_failed_attempts,
     init_db,
     is_match_locked,
@@ -35,13 +37,17 @@ from db.database import (
     list_matches,
     list_notifications_for_claim_tokens,
     list_open_items,
+    list_staff_desk_matches,
     log_agent_event,
-    mark_match_pin_redeemed,
     mark_notification_read,
+    record_manual_review_decision,
+    redeem_match_pin_atomic,
+    reject_competing_matches,
     seed_demo_data,
     serialize_public_item,
 )
 from agents.orchestrator import OrchestratorAgent
+from agents.recovery_agent import RecoveryAgent
 
 
 rate_limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=600)
@@ -357,12 +363,19 @@ async def get_verification_questions(
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
 
-    if match.status == "VERIFIED":
-        raise HTTPException(status_code=409, detail="This match has already been verified.")
+    if match.status in ("VERIFIED", "RECOVERED"):
+        raise HTTPException(status_code=409, detail="This match has already been verified or recovered.")
+    if match.status == "REJECTED":
+        raise HTTPException(status_code=409, detail="This match has been closed.")
     if match.status == "MANUAL_REVIEW_REQUIRED":
         raise HTTPException(
             status_code=422,
             detail="Insufficient private finder evidence for automated questions. Manual desk review required.",
+        )
+    if has_competing_active_claim(match_id, match.lost_item_id, match.found_item_id):
+        raise HTTPException(
+            status_code=409,
+            detail="This item has already been claimed or recovered in another match.",
         )
 
     if is_match_locked(match_id):
@@ -411,12 +424,19 @@ async def verify_match(
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
 
-    if match.status == "VERIFIED":
-        raise HTTPException(status_code=409, detail="This match has already been verified.")
+    if match.status in ("VERIFIED", "RECOVERED"):
+        raise HTTPException(status_code=409, detail="This match has already been verified or recovered.")
+    if match.status == "REJECTED":
+        raise HTTPException(status_code=409, detail="This match has been closed.")
     if match.status == "MANUAL_REVIEW_REQUIRED":
         raise HTTPException(
             status_code=422,
             detail="Insufficient private finder evidence. This match requires manual staff review.",
+        )
+    if has_competing_active_claim(match_id, match.lost_item_id, match.found_item_id):
+        raise HTTPException(
+            status_code=409,
+            detail="This item has already been claimed or recovered in another match.",
         )
 
     if is_match_locked(match_id):
@@ -526,10 +546,10 @@ async def get_match_recovery(
     if not authorized:
         raise HTTPException(status_code=403, detail="Unauthorized access to recovery PIN.")
 
-    if match.get("status") != "VERIFIED":
+    if match.get("status") not in ("VERIFIED", "RECOVERED"):
         raise HTTPException(status_code=409, detail="Match has not completed ownership verification.")
 
-    pin_redeemed = bool(match.get("pin_redeemed"))
+    pin_redeemed = bool(match.get("pin_redeemed")) or match.get("status") == "RECOVERED"
     expires_at = match.get("pin_expires_at")
     expired = False
     if expires_at:
@@ -561,7 +581,8 @@ async def redeem_recovery_pin(
     x_staff_token: Optional[str] = Header(None),
 ):
     """
-    Single-use, expiry-checked recovery PIN redemption by authorized campus staff.
+    Atomic, single-use, expiry-checked recovery PIN redemption by authorized campus staff.
+    Confirms physical handover, prevents duplicate redemption, and marks both items + match RECOVERED.
     """
     _require_staff_token(x_staff_token, authorization)
 
@@ -575,11 +596,10 @@ async def redeem_recovery_pin(
         raise HTTPException(status_code=404, detail="Match not found")
 
     match = rec["match"]
+    if match.get("status") == "RECOVERED" or match.get("pin_redeemed"):
+        raise HTTPException(status_code=409, detail="Recovery PIN has already been redeemed.")
     if match.get("status") != "VERIFIED":
         raise HTTPException(status_code=409, detail="Match is not verified for PIN redemption.")
-
-    if match.get("pin_redeemed"):
-        raise HTTPException(status_code=409, detail="Recovery PIN has already been redeemed.")
 
     expires_at = match.get("pin_expires_at")
     if expires_at:
@@ -596,14 +616,168 @@ async def redeem_recovery_pin(
     if not expected_pin or not secrets.compare_digest(submitted_pin, expected_pin):
         raise HTTPException(status_code=403, detail="Invalid recovery PIN.")
 
-    redeemed_at = mark_match_pin_redeemed(match_id, staff_id)
-    log_agent_event(match_id, "RecoveryAgent", "redeem_pin", 1)
+    redeemed_at = redeem_match_pin_atomic(match_id, staff_id)
+    if not redeemed_at:
+        raise HTTPException(status_code=409, detail="Recovery PIN has already been redeemed.")
+
+    lost_row = get_item_by_id(match["lost_item_id"])
+    found_row = get_item_by_id(match["found_item_id"])
+    if lost_row and lost_row["contact_email"]:
+        create_notification(
+            recipient_email=lost_row["contact_email"],
+            item_id=lost_row["id"],
+            match_id=match_id,
+            title="Recovery completed",
+            message=f"Physical handover confirmed for '{lost_row['item_name']}' at the Security Desk.",
+        )
+    if found_row and found_row["contact_email"]:
+        create_notification(
+            recipient_email=found_row["contact_email"],
+            item_id=found_row["id"],
+            match_id=match_id,
+            title="Item returned to owner",
+            message=f"Your found report '{found_row['item_name']}' has been marked RECOVERED after PIN redemption.",
+        )
+
+    log_agent_event(match_id, "RecoveryAgent", "redeem_pin", 1, status="SUCCESS", detail="PIN redeemed atomically; handover confirmed")
+    log_agent_event(match_id, "OrchestratorAgent", "complete_recovery", 1, status="SUCCESS", detail="Match and items marked RECOVERED")
 
     return {
         "redeemed": True,
+        "status": "RECOVERED",
         "match_id": match_id,
         "redeemed_at": redeemed_at,
         "redeemed_by": staff_id,
+    }
+
+
+@app.get("/api/staff/desk")
+async def get_staff_desk(
+    authorization: Optional[str] = Header(None),
+    x_staff_token: Optional[str] = Header(None),
+):
+    """
+    Authenticated Security Desk view returning pending claims, manual review queue,
+    verified pickups, and recovered items (strictly excluding PINs, tokens, and private evidence).
+    """
+    _require_staff_token(x_staff_token, authorization)
+    matches = list_staff_desk_matches()
+    counts = {
+        "pending": sum(1 for m in matches if m["status"] == "PENDING_VERIFICATION"),
+        "manual_review": sum(1 for m in matches if m["status"] == "MANUAL_REVIEW_REQUIRED"),
+        "verified": sum(1 for m in matches if m["status"] == "VERIFIED"),
+        "recovered": sum(1 for m in matches if m["status"] == "RECOVERED"),
+        "rejected": sum(1 for m in matches if m["status"] == "REJECTED"),
+    }
+    return {"matches": matches, "counts": counts}
+
+
+@app.post("/api/matches/{match_id}/manual-review")
+async def manual_review_match(
+    match_id: str,
+    body: dict = Body(...),
+    authorization: Optional[str] = Header(None),
+    x_staff_token: Optional[str] = Header(None),
+):
+    """
+    Authorized staff approval or rejection for insufficient-evidence or pending matches
+    with a mandatory audit reason. Never auto-approves insufficient evidence.
+    """
+    _require_staff_token(x_staff_token, authorization)
+
+    decision = sanitize_text(str(body.get("decision", ""))).upper().strip()
+    audit_reason = sanitize_text(str(body.get("audit_reason", "")), max_len=500).strip()
+    staff_id = sanitize_text(str(body.get("staff_id", "security-desk"))).strip() or "security-desk"
+
+    if decision not in ("APPROVE", "REJECT"):
+        raise HTTPException(status_code=400, detail="Decision must be 'APPROVE' or 'REJECT'.")
+    if len(audit_reason) < 5:
+        raise HTTPException(status_code=400, detail="A mandatory audit reason (at least 5 characters) is required.")
+
+    match = get_match_by_id(match_id)
+    if not match:
+        raise HTTPException(status_code=404, detail="Match not found")
+
+    if match.status not in ("MANUAL_REVIEW_REQUIRED", "PENDING_VERIFICATION"):
+        raise HTTPException(status_code=409, detail=f"Cannot manually review match in status '{match.status}'.")
+
+    lost_row = get_item_by_id(match.lost_item_id)
+    found_row = get_item_by_id(match.found_item_id)
+    if not lost_row or not found_row:
+        raise HTTPException(status_code=404, detail="Associated item record not found.")
+
+    lost_item = dict(lost_row)
+    found_item = dict(found_row)
+
+    if decision == "APPROVE":
+        if has_competing_active_claim(match_id, match.lost_item_id, match.found_item_id):
+            raise HTTPException(status_code=409, detail="Cannot approve: item already claimed or recovered in another match.")
+
+        recovery = RecoveryAgent()
+        handoff = recovery.initiate_handoff(match_id, lost_item, found_item)
+        reviewed_at = record_manual_review_decision(match_id, "VERIFIED", audit_reason, staff_id)
+        reject_competing_matches(match_id, match.lost_item_id, match.found_item_id)
+
+        if lost_item.get("contact_email"):
+            create_notification(
+                recipient_email=lost_item["contact_email"],
+                item_id=lost_item["id"],
+                match_id=match_id,
+                title="Manual review approved — ready for pickup",
+                message=f"Security Desk approved claim for '{lost_item['item_name']}'. Check your recovery receipt for pickup PIN.",
+            )
+        if found_item.get("contact_email"):
+            create_notification(
+                recipient_email=found_item["contact_email"],
+                item_id=found_item["id"],
+                match_id=match_id,
+                title="Manual review approved",
+                message=f"Security Desk approved claimant verification for '{found_item['item_name']}'.",
+            )
+
+        log_agent_event(match_id, "VerificationAgent", "manual_review_approve", 1, status="SUCCESS", detail=f"Approved by {staff_id}")
+        log_agent_event(match_id, "RecoveryAgent", "initiate_handoff", 1, status="SUCCESS", detail="Issued PIN after manual staff approval")
+        log_agent_event(match_id, "OrchestratorAgent", "complete_manual_review", 1, status="SUCCESS", detail="Manual review approved")
+
+        return {
+            "match_id": match_id,
+            "decision": "APPROVE",
+            "status": "VERIFIED",
+            "reviewed_by": staff_id,
+            "reviewed_at": reviewed_at,
+            "audit_reason": audit_reason,
+            "handoff": handoff,
+        }
+
+    # REJECT
+    reviewed_at = record_manual_review_decision(match_id, "REJECTED", audit_reason, staff_id)
+    if lost_item.get("contact_email"):
+        create_notification(
+            recipient_email=lost_item["contact_email"],
+            item_id=lost_item["id"],
+            match_id=match_id,
+            title="Manual review rejected",
+            message=f"Security Desk declined match claim for '{lost_item['item_name']}': {audit_reason}",
+        )
+    if found_item.get("contact_email"):
+        create_notification(
+            recipient_email=found_item["contact_email"],
+            item_id=found_item["id"],
+            match_id=match_id,
+            title="Match claim declined",
+            message=f"Security Desk declined a claim on '{found_item['item_name']}'. Item remains open for valid owner.",
+        )
+
+    log_agent_event(match_id, "VerificationAgent", "manual_review_reject", 1, status="FAILED", detail=f"Rejected by {staff_id}")
+    log_agent_event(match_id, "OrchestratorAgent", "complete_manual_review", 1, status="SUCCESS", detail="Manual review rejected")
+
+    return {
+        "match_id": match_id,
+        "decision": "REJECT",
+        "status": "REJECTED",
+        "reviewed_by": staff_id,
+        "reviewed_at": reviewed_at,
+        "audit_reason": audit_reason,
     }
 
 

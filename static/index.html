@@ -86,7 +86,7 @@
     }
   </style>
 </head>
-<body class="min-h-screen bg-[#09090B] text-[#FAFAFA] selection:bg-[#FAFAFA] selection:text-[#09090B]">
+<body class="min-h-screen bg-[#09090B] text-[#FAFAFA] selection:bg-[#FAFAFA] selection:text-[#09090B] overflow-x-hidden">
   <a href="#mainContent" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2 focus:rounded-md focus:bg-[#FAFAFA] focus:text-[#09090B] focus:text-[13px] focus:font-medium">Skip to main content</a>
 
   <div class="min-h-screen flex">
@@ -178,6 +178,17 @@
         <div>
           <p class="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-[#94949E]">System</p>
           <ul class="space-y-0.5">
+            <li>
+              <button type="button" data-nav="desk" onclick="switchView('desk')"
+                class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416]/60 ui-transition focus-ring">
+                <span class="flex items-center gap-2.5">
+                  <svg class="w-4 h-4 text-[#A1A1AA]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  </svg>
+                  <span>Security Desk</span>
+                </span>
+              </button>
+            </li>
             <li>
               <button type="button" data-nav="activity" onclick="switchView('activity')"
                 class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416]/60 ui-transition focus-ring">
@@ -589,13 +600,17 @@
               <p class="text-[13px] text-[#A1A1AA] mt-1">High-confidence pairings identified across lost and found reports.</p>
             </div>
 
-            <div class="inline-flex items-center p-1 rounded-md bg-[#141416] border border-[#27272A] self-start" role="group" aria-label="Filter matches by status">
+            <div class="flex flex-wrap items-center p-1 rounded-md bg-[#141416] border border-[#27272A] self-start gap-1" role="group" aria-label="Filter matches by status">
               <button type="button" data-match-filter="" onclick="setMatchFilter('')"
-                class="match-filter-btn px-3 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition">All</button>
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition">All</button>
               <button type="button" data-match-filter="PENDING_VERIFICATION" onclick="setMatchFilter('PENDING_VERIFICATION')"
-                class="match-filter-btn px-3 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Pending</button>
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Pending</button>
+              <button type="button" data-match-filter="MANUAL_REVIEW_REQUIRED" onclick="setMatchFilter('MANUAL_REVIEW_REQUIRED')"
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Manual Review</button>
               <button type="button" data-match-filter="VERIFIED" onclick="setMatchFilter('VERIFIED')"
-                class="match-filter-btn px-3 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Verified</button>
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Verified</button>
+              <button type="button" data-match-filter="RECOVERED" onclick="setMatchFilter('RECOVERED')"
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Recovered</button>
             </div>
           </div>
 
@@ -604,7 +619,87 @@
           </div>
         </section>
 
-        <!-- ================= VIEW 5: PIPELINE & LOGS (TECHNICAL VIEW) ================= -->
+        <!-- ================= VIEW 5: SECURITY DESK (STAFF WORKSPACE) ================= -->
+        <section id="view-desk" class="hidden space-y-6" aria-label="Security Desk Staff Dashboard">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#27272A] pb-6">
+            <div>
+              <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Security Desk</h2>
+              <p class="text-[13px] text-[#A1A1AA] mt-1">Staff authorization required to redeem recovery PINs and adjudicate manual reviews.</p>
+            </div>
+            <button id="deskSignOutBtn" type="button" onclick="clearStaffSession()"
+              class="hidden self-start sm:self-auto px-3 py-1.5 rounded-md border border-[#27272A] bg-[#141416] text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">
+              Lock Desk
+            </button>
+          </div>
+
+          <!-- Staff Auth Card -->
+          <div id="deskAuthCard" class="bg-[#141416] border border-[#27272A] rounded-lg p-5 sm:p-6 max-w-xl space-y-4">
+            <div>
+              <h3 class="text-[15px] font-semibold text-[#FAFAFA]">Staff Authentication</h3>
+              <p class="text-[12px] text-[#A1A1AA] mt-1">Enter your Security Desk staff token to manage claims, PIN handovers, and manual reviews.</p>
+            </div>
+            <form id="staffAuthForm" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="staffTokenInput" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Staff Token</label>
+                  <input id="staffTokenInput" type="password" required placeholder="Enter staff authorization token"
+                    class="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] font-mono text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
+                </div>
+                <div>
+                  <label for="staffIdInput" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Officer / Desk ID</label>
+                  <input id="staffIdInput" type="text" value="desk-officer-1" required
+                    class="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
+                </div>
+              </div>
+              <button type="submit"
+                class="px-4 h-9 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
+                Unlock Security Desk
+              </button>
+            </form>
+          </div>
+
+          <!-- Authenticated Desk Workspace -->
+          <div id="deskWorkspace" class="hidden space-y-6">
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4">
+                <span class="text-[11px] font-medium text-[#A1A1AA]">Pending Claims</span>
+                <p id="deskCountPending" class="text-xl font-semibold text-[#FAFAFA] tabular-nums mt-1">0</p>
+              </div>
+              <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4">
+                <span class="text-[11px] font-medium text-[#A1A1AA]">Manual Review</span>
+                <p id="deskCountManual" class="text-xl font-semibold text-[#FAFAFA] tabular-nums mt-1">0</p>
+              </div>
+              <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4">
+                <span class="text-[11px] font-medium text-[#A1A1AA]">Ready for Pickup</span>
+                <p id="deskCountVerified" class="text-xl font-semibold text-[#FAFAFA] tabular-nums mt-1">0</p>
+              </div>
+              <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4">
+                <span class="text-[11px] font-medium text-[#A1A1AA]">Recovered</span>
+                <p id="deskCountRecovered" class="text-xl font-semibold text-[#FAFAFA] tabular-nums mt-1">0</p>
+              </div>
+              <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4 col-span-2 sm:col-span-1">
+                <span class="text-[11px] font-medium text-[#A1A1AA]">Rejected</span>
+                <p id="deskCountRejected" class="text-xl font-semibold text-[#FAFAFA] tabular-nums mt-1">0</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center p-1 rounded-md bg-[#141416] border border-[#27272A] gap-1" role="group" aria-label="Filter Security Desk queue">
+                <button type="button" data-desk-filter="" onclick="setDeskFilter('')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition">All</button>
+                <button type="button" data-desk-filter="MANUAL_REVIEW_REQUIRED" onclick="setDeskFilter('MANUAL_REVIEW_REQUIRED')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Manual Review</button>
+                <button type="button" data-desk-filter="VERIFIED" onclick="setDeskFilter('VERIFIED')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Ready for Pickup</button>
+                <button type="button" data-desk-filter="PENDING_VERIFICATION" onclick="setDeskFilter('PENDING_VERIFICATION')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Pending</button>
+                <button type="button" data-desk-filter="RECOVERED" onclick="setDeskFilter('RECOVERED')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Recovered</button>
+                <button type="button" data-desk-filter="REJECTED" onclick="setDeskFilter('REJECTED')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Rejected</button>
+              </div>
+              <button type="button" onclick="loadStaffDesk()" class="px-3 py-1.5 rounded-md border border-[#27272A] bg-[#141416] text-[12px] text-[#FAFAFA] hover:border-[#3F3F46] ui-transition">Refresh Queue</button>
+            </div>
+
+            <div id="deskQueueList" class="space-y-4"></div>
+          </div>
+        </section>
+
+        <!-- ================= VIEW 6: PIPELINE & LOGS (TECHNICAL VIEW) ================= -->
         <section id="view-activity" class="hidden space-y-6" aria-label="System Pipeline and Audit Logs">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#27272A] pb-6">
             <div>
@@ -747,8 +842,21 @@
       report: { title: 'Report Item', subtitle: 'Submit a lost or found case' },
       items: { title: 'Directory', subtitle: 'Public privacy-redacted listings' },
       matches: { title: 'Matches & Recovery', subtitle: 'Verify ownership and issue pickup PINs' },
+      desk: { title: 'Security Desk', subtitle: 'Staff PIN redemption and manual review' },
       activity: { title: 'Pipeline & Logs', subtitle: 'Execution trace and audit history' },
     };
+
+    let deskMatches = [];
+    let currentDeskFilter = '';
+    const STAFF_TOKEN_KEY = 'reclaim_staff_token';
+    const STAFF_ID_KEY = 'reclaim_staff_id';
+
+    function getStaffToken() {
+      try { return sessionStorage.getItem(STAFF_TOKEN_KEY) || ''; } catch (_) { return ''; }
+    }
+    function getStaffId() {
+      try { return sessionStorage.getItem(STAFF_ID_KEY) || 'desk-officer-1'; } catch (_) { return 'desk-officer-1'; }
+    }
 
     function escapeHtml(str) {
       if (str === null || str === undefined) return '';
@@ -811,6 +919,10 @@
 
       document.getElementById('topbarTitle').textContent = VIEW_META[viewName].title;
       document.getElementById('topbarSubtitle').textContent = VIEW_META[viewName].subtitle;
+
+      if (viewName === 'desk' && getStaffToken()) {
+        loadStaffDesk();
+      }
 
       toggleMobileSidebar(false);
     }
@@ -1244,17 +1356,23 @@
 
       container.innerHTML = allMatches.slice(0, 4).map(m => {
         const score = m.confidence_score || 0;
-        const verified = m.status === 'VERIFIED';
-        const manualReview = m.status === 'MANUAL_REVIEW_REQUIRED';
+        const status = m.status || 'PENDING_VERIFICATION';
+        const verified = status === 'VERIFIED';
+        const recovered = status === 'RECOVERED';
+        const rejected = status === 'REJECTED';
+        const manualReview = status === 'MANUAL_REVIEW_REQUIRED';
+        const badgeColor = (verified || recovered) ? 'text-emerald-400' : ((manualReview || rejected) ? 'text-red-400' : 'text-amber-400');
+        const dotColor = (verified || recovered) ? 'bg-emerald-400' : ((manualReview || rejected) ? 'bg-red-400' : 'bg-amber-400');
+        const statusText = recovered ? 'Recovered' : (verified ? 'Verified' : (manualReview ? 'Manual Review Required' : (rejected ? 'Rejected' : 'Pending Verification')));
 
         return `
           <div class="p-5 space-y-3.5 hover:bg-[#18181B]/30 ui-transition">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2.5">
                 <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A] text-[11px] font-mono tabular-nums text-[#FAFAFA]">${score}% match</span>
-                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium ${verified ? 'text-emerald-400' : (manualReview ? 'text-red-400' : 'text-amber-400')}">
-                  <span class="w-1.5 h-1.5 rounded-full ${verified ? 'bg-emerald-400' : (manualReview ? 'bg-red-400' : 'bg-amber-400')}"></span>
-                  ${verified ? 'Verified' : (manualReview ? 'Manual Review Required' : 'Pending Verification')}
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium ${badgeColor}">
+                  <span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>
+                  ${statusText}
                 </span>
               </div>
               <span class="text-[11px] font-mono text-[#94949E]">#${escapeHtml(m.id.slice(0, 8))}</span>
@@ -1281,10 +1399,10 @@
 
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <p class="text-[12px] text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.visual_match_notes || m.match_reasoning)}</p>
-              ${verified
+              ${(verified || recovered)
                 ? `<button type="button" onclick="switchView('matches')" class="text-[12px] font-medium text-emerald-400 hover:underline shrink-0 self-start sm:self-center">View status</button>`
-                : (manualReview
-                    ? `<span class="text-[12px] font-medium text-red-400 shrink-0 self-start sm:self-center">Desk review required</span>`
+                : ((manualReview || rejected)
+                    ? `<span class="text-[12px] font-medium text-red-400 shrink-0 self-start sm:self-center">${rejected ? 'Closed' : 'Desk review required'}</span>`
                     : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
                          class="px-3.5 py-1.5 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition shrink-0 self-start sm:self-center focus-ring">
                          Verify
@@ -1311,20 +1429,33 @@
 
       list.innerHTML = filtered.map(m => {
         const score = m.confidence_score || 0;
-        const verified = m.status === 'VERIFIED';
-        const manualReview = m.status === 'MANUAL_REVIEW_REQUIRED';
+        const status = m.status || 'PENDING_VERIFICATION';
+        const verified = status === 'VERIFIED';
+        const recovered = status === 'RECOVERED';
+        const rejected = status === 'REJECTED';
+        const manualReview = status === 'MANUAL_REVIEW_REQUIRED';
         const receipt = verifiedReceipts[m.id];
 
+        const statusBadgeClass = (verified || recovered)
+          ? 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300'
+          : ((manualReview || rejected)
+              ? 'border-red-900/60 bg-red-950/30 text-red-300'
+              : 'border-amber-900/60 bg-amber-950/30 text-amber-300');
+        const statusDotClass = (verified || recovered) ? 'bg-emerald-400' : ((manualReview || rejected) ? 'bg-red-400' : 'bg-amber-400');
+        const statusText = recovered
+          ? 'Recovered'
+          : (verified ? 'Ownership Verified' : (manualReview ? 'Manual Review Required' : (rejected ? 'Rejected' : 'Pending Verification')));
+
         return `
-          <article class="bg-[#141416] border ${verified ? 'border-emerald-900/60' : 'border-[#27272A]'} rounded-lg p-5 sm:p-6 space-y-4">
+          <article class="bg-[#141416] border ${(verified || recovered) ? 'border-emerald-900/60' : 'border-[#27272A]'} rounded-lg p-5 sm:p-6 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex flex-wrap items-center gap-2.5">
                 <span class="px-2.5 py-1 rounded bg-[#09090B] border border-[#27272A] text-[12px] font-mono font-medium tabular-nums text-[#FAFAFA]">
                   ${score}% Confidence
                 </span>
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-medium ${verified ? 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300' : (manualReview ? 'border-red-900/60 bg-red-950/30 text-red-300' : 'border-amber-900/60 bg-amber-950/30 text-amber-300')}">
-                  <span class="w-1.5 h-1.5 rounded-full ${verified ? 'bg-emerald-400' : (manualReview ? 'bg-red-400' : 'bg-amber-400')}"></span>
-                  ${verified ? 'Ownership Verified' : (manualReview ? 'Manual Review Required' : 'Pending Verification')}
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-medium ${statusBadgeClass}">
+                  <span class="w-1.5 h-1.5 rounded-full ${statusDotClass}"></span>
+                  ${statusText}
                 </span>
               </div>
               <span class="text-[11px] font-mono text-[#94949E]">Match #${escapeHtml(m.id.slice(0, 8))}</span>
@@ -1335,21 +1466,25 @@
               ${renderComparisonCard('Found Report', 'text-emerald-400', m.found_item, 'Found Item')}
             </div>
 
-            <div class="p-4 rounded-md bg-[#09090B] border border-[#27272A] space-y-2.5 text-[12px]">
-              <p class="text-[11px] font-medium uppercase tracking-wider text-[#94949E]">Matching Evidence</p>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5">
+            <div class="p-4 rounded-md bg-[#09090B] border border-[#27272A] space-y-3 text-[12px]">
+              <p class="text-[11px] font-medium uppercase tracking-wider text-[#94949E]">Explainable Matching Evidence</p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-0.5">
                 <div class="space-y-1">
-                  <span class="text-[#94949E] font-medium block">Visual &amp; Attribute Alignment</span>
-                  <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.visual_match_notes || m.match_reasoning)}</p>
+                  <span class="text-[#94949E] font-medium block">Visual &amp; Image Evidence</span>
+                  <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.visual_match_notes)}</p>
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[#94949E] font-medium block">Location &amp; Timing</span>
+                  <span class="text-[#94949E] font-medium block">Description Compatibility</span>
+                  <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.match_reasoning)}</p>
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[#94949E] font-medium block">Location &amp; Timestamp</span>
                   <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.spatial_temporal_notes)}</p>
                 </div>
               </div>
             </div>
 
-            ${receipt ? `
+            ${(receipt && verified) ? `
               <div class="p-4 rounded-md bg-[#09090B] border border-emerald-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <span class="text-[11px] font-medium uppercase tracking-wider text-emerald-400">Recovery Handoff PIN</span>
@@ -1366,14 +1501,18 @@
             ` : ''}
 
             <div class="flex items-center justify-end pt-1">
-              ${verified
-                ? `<span class="text-[12px] font-medium text-emerald-400">Verification complete · Handoff PIN issued</span>`
-                : (manualReview
-                    ? `<span class="text-[12px] text-red-300">Insufficient private evidence — verify in person at the security desk</span>`
-                    : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
-                        class="px-4 py-2 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
-                        Verify Ownership
-                      </button>`)}
+              ${recovered
+                ? `<span class="text-[12px] font-medium text-emerald-400">Handover completed · Item marked RECOVERED</span>`
+                : (verified
+                    ? `<span class="text-[12px] font-medium text-emerald-400">Verification complete · Present PIN at Security Desk</span>`
+                    : (manualReview
+                        ? `<span class="text-[12px] text-red-300">Insufficient private evidence — Security Desk review required</span>`
+                        : (rejected
+                            ? `<span class="text-[12px] text-[#94949E]">Claim closed</span>`
+                            : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
+                                class="px-4 py-2 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
+                                Verify Ownership
+                              </button>`)))}
             </div>
           </article>`;
       }).join('');
@@ -1479,6 +1618,201 @@
       } catch (_) {}
     }
 
+    // Security Desk Staff Controls
+    document.getElementById('staffAuthForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const token = document.getElementById('staffTokenInput').value.trim();
+      const staffId = document.getElementById('staffIdInput').value.trim() || 'desk-officer-1';
+      if (!token) return;
+      try {
+        sessionStorage.setItem(STAFF_TOKEN_KEY, token);
+        sessionStorage.setItem(STAFF_ID_KEY, staffId);
+      } catch (_) {}
+      await loadStaffDesk();
+    });
+
+    function clearStaffSession() {
+      try {
+        sessionStorage.removeItem(STAFF_TOKEN_KEY);
+      } catch (_) {}
+      deskMatches = [];
+      document.getElementById('deskAuthCard').classList.remove('hidden');
+      document.getElementById('deskWorkspace').classList.add('hidden');
+      document.getElementById('deskSignOutBtn').classList.add('hidden');
+    }
+
+    function setDeskFilter(status) {
+      currentDeskFilter = status;
+      document.querySelectorAll('.desk-filter-btn').forEach(btn => {
+        const active = btn.dataset.deskFilter === status;
+        btn.classList.toggle('bg-[#FAFAFA]', active);
+        btn.classList.toggle('text-[#09090B]', active);
+        btn.classList.toggle('text-[#A1A1AA]', !active);
+      });
+      renderDeskQueue();
+    }
+
+    async function loadStaffDesk() {
+      const token = getStaffToken();
+      if (!token) {
+        clearStaffSession();
+        return;
+      }
+      try {
+        const res = await fetch('/api/staff/desk', { headers: { 'X-Staff-Token': token } });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) {
+          clearStaffSession();
+          throw new Error(data.detail || 'Staff authentication failed');
+        }
+        deskMatches = data.matches || [];
+        const c = data.counts || {};
+        document.getElementById('deskCountPending').textContent = c.pending ?? 0;
+        document.getElementById('deskCountManual').textContent = c.manual_review ?? 0;
+        document.getElementById('deskCountVerified').textContent = c.verified ?? 0;
+        document.getElementById('deskCountRecovered').textContent = c.recovered ?? 0;
+        document.getElementById('deskCountRejected').textContent = c.rejected ?? 0;
+
+        document.getElementById('deskAuthCard').classList.add('hidden');
+        document.getElementById('deskWorkspace').classList.remove('hidden');
+        document.getElementById('deskSignOutBtn').classList.remove('hidden');
+        renderDeskQueue();
+      } catch (err) {
+        showBanner(err.message || 'Unable to load Security Desk.', 'error');
+      }
+    }
+
+    function renderDeskQueue() {
+      const container = document.getElementById('deskQueueList');
+      if (!container) return;
+      const items = currentDeskFilter ? deskMatches.filter(m => m.status === currentDeskFilter) : deskMatches;
+      if (!items.length) {
+        container.innerHTML = `<div class="bg-[#141416] border border-[#27272A] rounded-lg p-8 text-center text-[13px] text-[#A1A1AA]">No records in this queue.</div>`;
+        return;
+      }
+
+      container.innerHTML = items.map(m => {
+        const isVerified = m.status === 'VERIFIED';
+        const isManual = m.status === 'MANUAL_REVIEW_REQUIRED' || m.status === 'PENDING_VERIFICATION';
+        const isRecovered = m.status === 'RECOVERED';
+        const isRejected = m.status === 'REJECTED';
+
+        return `
+          <article class="bg-[#141416] border border-[#27272A] rounded-lg p-4 sm:p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A] text-[11px] font-mono text-[#FAFAFA] tabular-nums">${m.confidence_score}% match</span>
+                <span class="px-2 py-0.5 rounded border text-[11px] font-medium ${(isVerified || isRecovered) ? 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300' : ((m.status === 'MANUAL_REVIEW_REQUIRED' || isRejected) ? 'border-red-900/60 bg-red-950/30 text-red-300' : 'border-amber-900/60 bg-amber-950/30 text-amber-300')}">${escapeHtml(m.status)}</span>
+              </div>
+              <span class="text-[11px] font-mono text-[#94949E]">#${escapeHtml(m.id.slice(0, 8))}</span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              ${renderComparisonCard('Lost Report', 'text-amber-400', m.lost_item, 'Lost Item')}
+              ${renderComparisonCard('Found Report', 'text-emerald-400', m.found_item, 'Found Item')}
+            </div>
+
+            <div class="p-3.5 rounded-md bg-[#09090B] border border-[#27272A] space-y-1.5 text-[12px]">
+              <p class="text-[#A1A1AA] break-words"><span class="text-[#94949E] font-medium">Visual / Description: </span>${escapeHtml(m.visual_match_notes || m.match_reasoning)}</p>
+              <p class="text-[#A1A1AA] break-words"><span class="text-[#94949E] font-medium">Location &amp; Timing: </span>${escapeHtml(m.spatial_temporal_notes)}</p>
+            </div>
+
+            ${isVerified ? `
+              <form onsubmit="redeemDeskPin(event, '${escapeHtml(m.id)}')" class="p-4 rounded-md bg-[#09090B] border border-[#27272A] space-y-3">
+                <p class="text-[12px] font-medium text-[#FAFAFA]">Confirm Physical Handover (Single-Use PIN Redemption)</p>
+                <div class="flex flex-col sm:flex-row gap-2.5">
+                  <label for="pin_${escapeHtml(m.id)}" class="sr-only">6-digit recovery PIN</label>
+                  <input id="pin_${escapeHtml(m.id)}" type="text" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit PIN"
+                    class="h-9 flex-1 rounded-md border border-[#27272A] bg-[#141416] px-3 text-[13px] font-mono tracking-widest text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none" />
+                  <button type="submit" class="px-4 h-9 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition shrink-0 focus-ring">
+                    Confirm Handover &amp; Redeem PIN
+                  </button>
+                </div>
+              </form>
+            ` : ''}
+
+            ${isManual ? `
+              <div class="p-4 rounded-md bg-[#09090B] border border-[#27272A] space-y-3">
+                <p class="text-[12px] font-medium text-[#FAFAFA]">Manual Staff Adjudication (Audit Reason Required)</p>
+                <label for="reason_${escapeHtml(m.id)}" class="sr-only">Audit reason</label>
+                <textarea id="reason_${escapeHtml(m.id)}" rows="2" placeholder="Record in-person verification notes or rejection reason (min 5 characters)..."
+                  class="w-full rounded-md border border-[#27272A] bg-[#141416] p-2.5 text-[12px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none"></textarea>
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                  <button type="button" onclick="submitManualReview('${escapeHtml(m.id)}', 'REJECT')"
+                    class="px-3.5 h-8 rounded-md border border-red-900/60 bg-red-950/30 text-red-200 hover:bg-red-950/50 text-[12px] font-medium ui-transition">
+                    Reject Claim
+                  </button>
+                  <button type="button" onclick="submitManualReview('${escapeHtml(m.id)}', 'APPROVE')"
+                    class="px-3.5 h-8 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition">
+                    Approve &amp; Issue PIN
+                  </button>
+                </div>
+              </div>
+            ` : ''}
+
+            ${isRecovered ? `
+              <div class="p-3.5 rounded-md bg-[#09090B] border border-emerald-900/60 text-[12px] text-emerald-300 flex flex-wrap items-center justify-between gap-2">
+                <span>Handover completed by ${escapeHtml(m.pin_redeemed_by || 'staff')}</span>
+                <span class="font-mono text-[11px] text-[#94949E]">${formatDate(m.recovered_at || m.pin_redeemed_at)}</span>
+              </div>
+            ` : ''}
+
+            ${isRejected ? `
+              <div class="p-3.5 rounded-md bg-[#09090B] border border-[#27272A] text-[12px] text-[#A1A1AA]">
+                <span class="text-[#94949E] font-medium">Review Note: </span>${escapeHtml(m.manual_review_reason || 'Closed')}
+              </div>
+            ` : ''}
+          </article>`;
+      }).join('');
+    }
+
+    async function redeemDeskPin(e, matchId) {
+      e.preventDefault();
+      const pin = (document.getElementById(`pin_${matchId}`)?.value || '').trim();
+      const token = getStaffToken();
+      if (!token) return;
+      try {
+        const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/redeem`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Staff-Token': token },
+          body: JSON.stringify({ pin, staff_id: getStaffId() })
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data.detail || 'PIN redemption failed');
+        showBanner('Handover confirmed. Match and items marked RECOVERED.', 'success');
+        await Promise.all([loadStaffDesk(), refreshAll()]);
+      } catch (err) {
+        showBanner(err.message || 'PIN redemption failed.', 'error');
+      }
+    }
+
+    async function submitManualReview(matchId, decision) {
+      const reason = (document.getElementById(`reason_${matchId}`)?.value || '').trim();
+      const token = getStaffToken();
+      if (!token) return;
+      if (reason.length < 5) {
+        showBanner('Please enter an audit reason (at least 5 characters).', 'error');
+        return;
+      }
+      try {
+        const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/manual-review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Staff-Token': token },
+          body: JSON.stringify({ decision, audit_reason: reason, staff_id: getStaffId() })
+        });
+        const data = await parseJsonSafe(res);
+        if (!res.ok) throw new Error(data.detail || 'Manual review submission failed');
+        if (decision === 'APPROVE' && data.handoff?.handoff_pin) {
+          showBanner(`Approved. Issued single-use pickup PIN: ${data.handoff.handoff_pin}`, 'success');
+        } else {
+          showBanner(`Manual review recorded: ${decision}.`, 'neutral');
+        }
+        await Promise.all([loadStaffDesk(), refreshAll()]);
+      } catch (err) {
+        showBanner(err.message || 'Manual review failed.', 'error');
+      }
+    }
+
     // Audit Logs
     async function loadAuditLogs() {
       const res = await fetch('/api/audit-logs');
@@ -1490,8 +1824,8 @@
           agent: l.agent_name,
           action: l.action,
           latency_ms: l.latency_ms,
-          status: 'LOGGED',
-          detail: `Item ${String(l.item_id || '').slice(0, 8)} · ${formatDate(l.timestamp)}`
+          status: l.status || 'SUCCESS',
+          detail: l.detail || `Item ${String(l.item_id || '').slice(0, 8)} · ${formatDate(l.timestamp)}`
         })));
       }
     }

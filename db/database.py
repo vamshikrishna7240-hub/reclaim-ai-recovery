@@ -59,12 +59,14 @@ class Match(BaseModel):
 
 
 class AuditLog(BaseModel):
-    """Audit log entry."""
+    """Sanitized audit log entry."""
     id: int
     item_id: str
     agent_name: str
     action: str
     latency_ms: int
+    status: str = "SUCCESS"
+    detail: str = ""
     timestamp: str
 
 
@@ -126,6 +128,8 @@ def init_db() -> None:
             agent_name TEXT NOT NULL,
             action TEXT NOT NULL,
             latency_ms INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'SUCCESS',
+            detail TEXT NOT NULL DEFAULT '',
             timestamp TEXT NOT NULL
         )
     """)
@@ -187,6 +191,20 @@ def init_db() -> None:
         cursor.execute("ALTER TABLE matches ADD COLUMN pin_redeemed_at TEXT")
     if "pin_redeemed_by" not in match_cols:
         cursor.execute("ALTER TABLE matches ADD COLUMN pin_redeemed_by TEXT")
+    if "manual_review_reason" not in match_cols:
+        cursor.execute("ALTER TABLE matches ADD COLUMN manual_review_reason TEXT")
+    if "manual_reviewed_by" not in match_cols:
+        cursor.execute("ALTER TABLE matches ADD COLUMN manual_reviewed_by TEXT")
+    if "manual_reviewed_at" not in match_cols:
+        cursor.execute("ALTER TABLE matches ADD COLUMN manual_reviewed_at TEXT")
+    if "recovered_at" not in match_cols:
+        cursor.execute("ALTER TABLE matches ADD COLUMN recovered_at TEXT")
+
+    audit_cols = {r[1] for r in cursor.execute("PRAGMA table_info(audit_logs)").fetchall()}
+    if "status" not in audit_cols:
+        cursor.execute("ALTER TABLE audit_logs ADD COLUMN status TEXT NOT NULL DEFAULT 'SUCCESS'")
+    if "detail" not in audit_cols:
+        cursor.execute("ALTER TABLE audit_logs ADD COLUMN detail TEXT NOT NULL DEFAULT ''")
 
     conn.commit()
     conn.close()
@@ -485,22 +503,176 @@ def set_match_recovery_token(match_id: str, recovery_token: str) -> None:
     conn.close()
 
 
-def mark_match_pin_redeemed(match_id: str, staff_id: str) -> str:
-    """Mark a verified match's handoff PIN as redeemed (single-use) by authorized staff."""
+def redeem_match_pin_atomic(match_id: str, staff_id: str) -> Optional[str]:
+    """
+    Atomically redeem a verified match's single-use PIN, mark match and both items
+    as RECOVERED, and reject competing pending matches on those items.
+    Returns redeemed_at ISO timestamp on success, or None if already redeemed/not verified.
+    """
     redeemed_at = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    try:
+        conn.isolation_level = None
+        cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("SELECT lost_item_id, found_item_id FROM matches WHERE id = ?", (match_id,))
+        row = cursor.fetchone()
+        if not row:
+            conn.execute("ROLLBACK")
+            return None
+
+        cursor.execute(
+            """
+            UPDATE matches
+            SET status = 'RECOVERED',
+                pin_redeemed = 1,
+                pin_redeemed_at = ?,
+                pin_redeemed_by = ?,
+                recovered_at = ?
+            WHERE id = ? AND status = 'VERIFIED' AND COALESCE(pin_redeemed, 0) = 0
+            """,
+            (redeemed_at, staff_id, redeemed_at, match_id),
+        )
+        if cursor.rowcount != 1:
+            conn.execute("ROLLBACK")
+            return None
+
+        lost_id = row["lost_item_id"]
+        found_id = row["found_item_id"]
+        cursor.execute("UPDATE items SET status = 'RECOVERED' WHERE id IN (?, ?)", (lost_id, found_id))
+        cursor.execute(
+            """
+            UPDATE matches
+            SET status = 'REJECTED',
+                manual_review_reason = COALESCE(manual_review_reason, 'Closed automatically after competing match recovery')
+            WHERE id != ?
+              AND (lost_item_id = ? OR found_item_id = ?)
+              AND status IN ('PENDING_VERIFICATION', 'MANUAL_REVIEW_REQUIRED')
+            """,
+            (match_id, lost_id, found_id),
+        )
+        conn.execute("COMMIT")
+        return redeemed_at
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
+def mark_match_pin_redeemed(match_id: str, staff_id: str) -> str:
+    """Backward-compatible wrapper calling atomic PIN redemption."""
+    res = redeem_match_pin_atomic(match_id, staff_id)
+    return res or ""
+
+
+def has_competing_active_claim(match_id: str, lost_item_id: str, found_item_id: str) -> bool:
+    """Return True if either item is already verified or recovered in another match."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        SELECT 1 FROM matches
+        WHERE id != ?
+          AND (lost_item_id = ? OR found_item_id = ?)
+          AND status IN ('VERIFIED', 'RECOVERED')
+        LIMIT 1
+        """,
+        (match_id, lost_item_id, found_item_id),
+    )
+    row = cursor.fetchone()
+    conn.close()
+    return row is not None
+
+
+def reject_competing_matches(match_id: str, lost_item_id: str, found_item_id: str) -> int:
+    """Reject competing pending/manual-review matches once a match is verified/approved."""
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(
         """
         UPDATE matches
-        SET pin_redeemed = 1, pin_redeemed_at = ?, pin_redeemed_by = ?
-        WHERE id = ? AND pin_redeemed = 0
+        SET status = 'REJECTED',
+            manual_review_reason = COALESCE(manual_review_reason, 'Superseded by verified claim on same item')
+        WHERE id != ?
+          AND (lost_item_id = ? OR found_item_id = ?)
+          AND status IN ('PENDING_VERIFICATION', 'MANUAL_REVIEW_REQUIRED')
         """,
-        (redeemed_at, staff_id, match_id),
+        (match_id, lost_item_id, found_item_id),
+    )
+    count = cursor.rowcount
+    conn.commit()
+    conn.close()
+    return count
+
+
+def record_manual_review_decision(
+    match_id: str,
+    status: str,
+    audit_reason: str,
+    staff_id: str,
+) -> str:
+    """Persist staff manual review decision and metadata."""
+    reviewed_at = datetime.now(timezone.utc).isoformat()
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        """
+        UPDATE matches
+        SET status = ?, manual_review_reason = ?, manual_reviewed_by = ?, manual_reviewed_at = ?
+        WHERE id = ?
+        """,
+        (status, audit_reason, staff_id, reviewed_at, match_id),
     )
     conn.commit()
     conn.close()
-    return redeemed_at
+    return reviewed_at
+
+
+def list_staff_desk_matches() -> list[dict]:
+    """
+    Return matches enriched with public item summaries and desk metadata
+    (strictly excluding PINs, recovery/claim tokens, and private evidence).
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM matches ORDER BY created_at DESC")
+    rows = cursor.fetchall()
+    result: list[dict] = []
+    for row in rows:
+        m = {
+            "id": row["id"],
+            "lost_item_id": row["lost_item_id"],
+            "found_item_id": row["found_item_id"],
+            "confidence_score": row["confidence_score"],
+            "visual_match_notes": row["visual_match_notes"],
+            "spatial_temporal_notes": row["spatial_temporal_notes"],
+            "match_reasoning": row["match_reasoning"],
+            "status": row["status"],
+            "created_at": row["created_at"],
+            "pin_expires_at": row["pin_expires_at"],
+            "pin_redeemed": bool(row["pin_redeemed"]),
+            "pin_redeemed_at": row["pin_redeemed_at"],
+            "pin_redeemed_by": row["pin_redeemed_by"],
+            "manual_review_reason": row["manual_review_reason"],
+            "manual_reviewed_by": row["manual_reviewed_by"],
+            "manual_reviewed_at": row["manual_reviewed_at"],
+            "recovered_at": row["recovered_at"],
+        }
+        cursor.execute("SELECT * FROM items WHERE id = ?", (row["lost_item_id"],))
+        lost_row = cursor.fetchone()
+        cursor.execute("SELECT * FROM items WHERE id = ?", (row["found_item_id"],))
+        found_row = cursor.fetchone()
+        if lost_row:
+            m["lost_item"] = serialize_public_item(lost_row)
+        if found_row:
+            m["found_item"] = serialize_public_item(found_row)
+        result.append(m)
+    conn.close()
+    return result
 
 
 def get_match_recovery_record(match_id: str) -> Optional[dict]:
@@ -642,17 +814,19 @@ def log_agent_event(
     agent_name: str,
     action: str,
     latency_ms: int,
+    status: str = "SUCCESS",
+    detail: str = "",
 ) -> None:
-    """Log an agent execution event."""
+    """Log a sanitized agent execution event."""
     timestamp = datetime.now(timezone.utc).isoformat()
 
     conn = get_connection()
     cursor = conn.cursor()
 
     cursor.execute("""
-        INSERT INTO audit_logs (item_id, agent_name, action, latency_ms, timestamp)
-        VALUES (?, ?, ?, ?, ?)
-    """, (item_id, agent_name, action, latency_ms, timestamp))
+        INSERT INTO audit_logs (item_id, agent_name, action, latency_ms, status, detail, timestamp)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (item_id, agent_name, action, latency_ms, status, detail[:300], timestamp))
 
     conn.commit()
     conn.close()
