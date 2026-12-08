@@ -1112,3 +1112,28 @@ def test_postgresql_atomic_challenge_and_manual_review_paths(monkeypatch):
     assert st2 == 409
     assert conn_comp.rolled_back is True and conn_comp.committed is False
     assert any("ORDER BY id FOR UPDATE" in s for s in executed)
+
+
+def test_frontend_static_assets_and_accessibility_structure(mocked_client):
+    home = mocked_client.get("/")
+    assert home.status_code == 200
+    html = home.text
+    assert "/static/styles.css" in html
+    assert "Skip to main content" in html
+    assert html.count("<h1") == 6
+
+    css_res = mocked_client.get("/static/styles.css")
+    assert css_res.status_code == 200
+    assert "prefers-reduced-motion" in css_res.text
+
+    for js_path in (
+        "/static/js/tailwind-config.js",
+        "/static/js/a11y.js",
+        "/static/js/api.js",
+        "/static/js/ui.js",
+        "/static/js/desk.js",
+        "/static/js/app.js",
+    ):
+        res = mocked_client.get(js_path)
+        assert res.status_code == 200, f"Missing static asset {js_path}: {res.status_code}"
+        assert js_path in html

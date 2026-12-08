@@ -4,112 +4,33 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>reclaim. — Lost doesn't mean gone.</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FAFAFA' stroke-width='2.2'%3E%3Crect width='24' height='24' rx='5' fill='%2309090B' stroke='none'/%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='m19 19-3-3'/%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/static/js/tailwind-config.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-          },
-          colors: {
-            canvas: '#09090B',
-            surface: '#141416',
-            elevated: '#18181B',
-            borderSubtle: '#27272A',
-            textPrimary: '#FAFAFA',
-            textSecondary: '#A1A1AA',
-            textMuted: '#94949E',
-          },
-        },
-      },
-    };
-  </script>
-  <style>
-    :root {
-      color-scheme: dark;
-    }
-    html, body {
-      background-color: #09090B;
-      color: #FAFAFA;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-    }
-    .tabular-nums {
-      font-variant-numeric: tabular-nums;
-    }
-    /* Custom subtle scrollbar */
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #09090B;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #27272A;
-      border-radius: 3px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #3F3F46;
-    }
-    /* Accessible keyboard focus indicator (only visible on keyboard navigation) */
-    .focus-ring:focus {
-      outline: none;
-    }
-    .focus-ring:focus-visible {
-      outline: 1.5px solid #A1A1AA;
-      outline-offset: 2px;
-    }
-    /* Mobile 44px minimum touch targets & viewport overflow protection */
-    @media (max-width: 767px) {
-      button, select, input:not([type="file"]):not([type="checkbox"]):not([type="radio"]) {
-        min-height: 44px;
-      }
-      #notifBtn, #refreshBtn, #mobileMenuBtn, #mobileCloseBtn {
-        min-width: 44px;
-        min-height: 44px;
-      }
-    }
-    /* Smooth subtle transition */
-    .ui-transition {
-      transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-                  border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-                  color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-                  opacity 150ms cubic-bezier(0.16, 1, 0.3, 1),
-                  transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    /* Custom select chevron */
-    select.custom-select {
-      appearance: none;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A1A1AA' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 0.75rem center;
-      background-size: 16px 16px;
-      padding-right: 2.5rem;
-    }
-  </style>
+  <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body class="min-h-screen bg-[#09090B] text-[#FAFAFA] selection:bg-[#FAFAFA] selection:text-[#09090B] overflow-x-hidden">
   <a href="#mainContent" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2 focus:rounded-md focus:bg-[#FAFAFA] focus:text-[#09090B] focus:text-[13px] focus:font-medium">Skip to main content</a>
 
+  <!-- Screen Reader Live Regions -->
+  <div id="srAnnouncer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="srAssertive" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
+
   <div class="min-h-screen flex">
     <!-- Mobile Sidebar Backdrop -->
-    <div id="sidebarBackdrop" class="hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm lg:hidden" onclick="toggleMobileSidebar(false)"></div>
+    <button id="sidebarBackdrop" type="button" data-action="toggle-sidebar" data-open="false" aria-label="Close navigation menu" tabindex="-1"
+      class="hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm lg:hidden"></button>
 
     <!-- Sidebar Navigation -->
     <aside id="sidebar" aria-label="Primary Navigation"
       class="fixed inset-y-0 left-0 z-50 w-60 bg-[#09090B] border-r border-[#27272A] flex flex-col transform -translate-x-full lg:translate-x-0 ui-transition">
-      
+
       <!-- Brand Header -->
       <div class="h-14 px-5 border-b border-[#27272A] flex items-center justify-between shrink-0">
-        <a href="#overview" onclick="switchView('overview'); return false;" class="flex items-center gap-2.5 focus-ring rounded-md">
+        <a href="#overview" data-action="switch-view" data-view="overview" class="flex items-center gap-2.5 focus-ring rounded-md">
           <span class="w-6 h-6 rounded-md bg-[#FAFAFA] text-[#09090B] flex items-center justify-center shrink-0">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
@@ -118,21 +39,21 @@
           </span>
           <span class="text-[15px] font-semibold tracking-tight text-[#FAFAFA]">reclaim.</span>
         </a>
-        <button id="mobileCloseBtn" type="button" onclick="toggleMobileSidebar(false)" aria-label="Close navigation menu"
-          class="lg:hidden p-2 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416] ui-transition">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+        <button id="mobileCloseBtn" type="button" data-action="toggle-sidebar" data-open="false" aria-label="Close navigation menu"
+          class="lg:hidden p-2 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416] ui-transition focus-ring">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         </button>
       </div>
 
       <!-- Navigation Links -->
-      <nav class="flex-1 px-3 py-4 space-y-6 overflow-y-auto">
+      <nav class="flex-1 px-3 py-4 space-y-6 overflow-y-auto" aria-label="Workspace sections">
         <div>
           <p class="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-[#94949E]">Workspace</p>
           <ul class="space-y-0.5">
             <li>
-              <button type="button" data-nav="overview" onclick="switchView('overview')"
+              <button type="button" data-nav="overview" aria-current="page"
                 class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-medium text-[#FAFAFA] bg-[#18181B] ui-transition focus-ring">
                 <span class="flex items-center gap-2.5">
                   <svg class="w-4 h-4 text-[#FAFAFA]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -146,7 +67,7 @@
               </button>
             </li>
             <li>
-              <button type="button" data-nav="report" onclick="switchView('report')"
+              <button type="button" data-nav="report"
                 class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416]/60 ui-transition focus-ring">
                 <span class="flex items-center gap-2.5">
                   <svg class="w-4 h-4 text-[#A1A1AA]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -157,7 +78,7 @@
               </button>
             </li>
             <li>
-              <button type="button" data-nav="items" onclick="switchView('items')"
+              <button type="button" data-nav="items"
                 class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416]/60 ui-transition focus-ring">
                 <span class="flex items-center gap-2.5">
                   <svg class="w-4 h-4 text-[#A1A1AA]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -170,7 +91,7 @@
               </button>
             </li>
             <li>
-              <button type="button" data-nav="matches" onclick="switchView('matches')"
+              <button type="button" data-nav="matches"
                 class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416]/60 ui-transition focus-ring">
                 <span class="flex items-center gap-2.5">
                   <svg class="w-4 h-4 text-[#A1A1AA]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -189,7 +110,7 @@
           <p class="px-2.5 mb-2 text-[11px] font-medium uppercase tracking-wider text-[#94949E]">System</p>
           <ul class="space-y-0.5">
             <li>
-              <button type="button" data-nav="desk" onclick="switchView('desk')"
+              <button type="button" data-nav="desk"
                 class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416]/60 ui-transition focus-ring">
                 <span class="flex items-center gap-2.5">
                   <svg class="w-4 h-4 text-[#A1A1AA]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -200,7 +121,7 @@
               </button>
             </li>
             <li>
-              <button type="button" data-nav="activity" onclick="switchView('activity')"
+              <button type="button" data-nav="activity"
                 class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416]/60 ui-transition focus-ring">
                 <span class="flex items-center gap-2.5">
                   <svg class="w-4 h-4 text-[#A1A1AA]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -227,15 +148,15 @@
       <!-- Top Navigation Bar -->
       <header class="sticky top-0 z-30 h-14 bg-[#09090B]/90 backdrop-blur-md border-b border-[#27272A] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
         <div class="flex items-center gap-3 min-w-0">
-          <button id="mobileMenuBtn" type="button" onclick="toggleMobileSidebar(true)" aria-label="Open navigation menu"
+          <button id="mobileMenuBtn" type="button" data-action="toggle-sidebar" data-open="true" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidebar"
             class="lg:hidden p-2 -ml-1.5 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#141416] ui-transition focus-ring">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </button>
           <div class="flex items-center gap-2.5 min-w-0">
-            <h1 id="topbarTitle" class="text-[14px] font-semibold text-[#FAFAFA] truncate">Overview</h1>
-            <span class="hidden sm:inline text-[#27272A]">/</span>
+            <span id="topbarTitle" class="text-[14px] font-semibold text-[#FAFAFA] truncate">Overview</span>
+            <span class="hidden sm:inline text-[#27272A]" aria-hidden="true">/</span>
             <p id="topbarSubtitle" class="hidden sm:block text-[13px] text-[#A1A1AA] truncate">Lost doesn't mean gone.</p>
           </div>
         </div>
@@ -243,7 +164,7 @@
         <div class="flex items-center gap-2.5 shrink-0">
           <!-- Scoped Notifications Trigger -->
           <div class="relative">
-            <button id="notifBtn" type="button" onclick="toggleNotificationsPopover()" title="Notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notifPopover"
+            <button id="notifBtn" type="button" data-action="toggle-notifs" title="Notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notifPopover"
               class="relative inline-flex items-center justify-center w-8 h-8 rounded-md border border-[#27272A] bg-[#141416] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46] ui-transition focus-ring">
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
@@ -252,7 +173,8 @@
               <span id="notifBadge" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#FAFAFA] text-[#09090B] text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">0</span>
             </button>
 
-            <div id="notifPopover" class="hidden fixed sm:absolute right-4 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-sm rounded-lg bg-[#141416] border border-[#27272A] shadow-2xl z-50 overflow-hidden">
+            <div id="notifPopover" role="region" aria-label="Case notifications"
+              class="hidden fixed sm:absolute right-4 sm:right-0 top-14 sm:top-auto sm:mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-sm rounded-lg bg-[#141416] border border-[#27272A] shadow-2xl z-50 overflow-hidden">
               <div class="px-4 py-3 border-b border-[#27272A] flex items-center justify-between">
                 <span class="text-[13px] font-semibold text-[#FAFAFA]">Notifications</span>
                 <span class="text-[11px] text-[#94949E]">Your reported cases</span>
@@ -263,18 +185,18 @@
             </div>
           </div>
 
-          <button id="refreshBtn" type="button" onclick="refreshAll()" title="Refresh records" aria-label="Refresh records"
+          <button id="refreshBtn" type="button" data-action="refresh-all" title="Refresh records" aria-label="Refresh records"
             class="inline-flex items-center justify-center w-8 h-8 rounded-md border border-[#27272A] bg-[#141416] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46] ui-transition focus-ring">
-            <svg id="refreshIcon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <svg id="refreshIcon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
               <path d="M21 3v5h-5" />
             </svg>
           </button>
-          <button type="button" onclick="openReportShortcut('LOST')"
+          <button type="button" data-action="open-report" data-report-type="LOST"
             class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#27272A] bg-[#141416] text-[#FAFAFA] hover:bg-[#18181B] hover:border-[#3F3F46] text-[13px] font-medium ui-transition focus-ring">
             <span>Report Lost</span>
           </button>
-          <button type="button" onclick="openReportShortcut('FOUND')"
+          <button type="button" data-action="open-report" data-report-type="FOUND"
             class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
@@ -287,11 +209,11 @@
       <!-- Global Feedback Banner -->
       <div id="globalBanner" class="hidden mx-4 sm:mx-6 lg:mx-8 mt-4 px-4 py-3 rounded-lg border text-[13px] flex items-center justify-between gap-3" role="status" aria-live="polite">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span id="globalBannerDot" class="w-1.5 h-1.5 rounded-full shrink-0"></span>
+          <span id="globalBannerDot" class="w-1.5 h-1.5 rounded-full shrink-0" aria-hidden="true"></span>
           <span id="globalBannerText" class="truncate"></span>
         </div>
-        <button type="button" onclick="hideBanner()" aria-label="Dismiss notification" class="text-[#A1A1AA] hover:text-[#FAFAFA] shrink-0">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" data-action="hide-banner" aria-label="Dismiss notification" class="text-[#A1A1AA] hover:text-[#FAFAFA] shrink-0 focus-ring rounded p-1">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         </button>
@@ -306,13 +228,13 @@
           <div class="bg-[#141416] border border-[#27272A] rounded-lg p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div class="space-y-2 max-w-2xl">
               <p class="text-[11px] font-mono uppercase tracking-[0.14em] text-[#94949E]">reclaim. recovery</p>
-              <h2 class="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] leading-tight text-[#FAFAFA]">Lost doesn't mean gone.</h2>
+              <h1 class="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] leading-tight text-[#FAFAFA]">Lost doesn't mean gone.</h1>
               <p class="text-[14px] text-[#A1A1AA] leading-relaxed">
                 Submit a lost or found report, inspect side-by-side matches, and verify ownership privately before pickup.
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-3 shrink-0">
-              <button type="button" onclick="openReportShortcut('LOST')"
+              <button type="button" data-action="open-report" data-report-type="LOST"
                 class="inline-flex items-center justify-center gap-2 px-4 h-10 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="7" />
@@ -320,7 +242,7 @@
                 </svg>
                 <span>Report Lost</span>
               </button>
-              <button type="button" onclick="openReportShortcut('FOUND')"
+              <button type="button" data-action="open-report" data-report-type="FOUND"
                 class="inline-flex items-center justify-center gap-2 px-4 h-10 rounded-md border border-[#27272A] bg-[#09090B] hover:bg-[#18181B] hover:border-[#3F3F46] text-[#FAFAFA] text-[13px] font-medium ui-transition focus-ring">
                 <svg class="w-4 h-4 text-[#A1A1AA]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" />
@@ -330,7 +252,7 @@
             </div>
           </div>
 
-          <!-- Real Metrics Grid (Derived Strictly from Backend Data) -->
+          <!-- Real Metrics Grid -->
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4 sm:p-5">
               <div class="flex items-center justify-between gap-2">
@@ -371,29 +293,27 @@
 
           <!-- Balanced Two-Column Overview Body -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <!-- Left 7 Cols: Priority Matches -->
             <div class="lg:col-span-7 bg-[#141416] border border-[#27272A] rounded-lg overflow-hidden">
               <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-3">
                 <div>
-                  <h3 class="text-[15px] font-semibold text-[#FAFAFA]">Matches Requiring Verification</h3>
+                  <h2 class="text-[15px] font-semibold text-[#FAFAFA]">Matches Requiring Verification</h2>
                   <p class="text-[12px] text-[#A1A1AA] mt-0.5">Compare paired reports and verify ownership to issue a pickup PIN.</p>
                 </div>
-                <button type="button" onclick="switchView('matches')" class="text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition shrink-0 focus-ring rounded px-1.5 py-0.5">View all</button>
+                <button type="button" data-action="switch-view" data-view="matches" class="text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition shrink-0 focus-ring rounded px-1.5 py-0.5">View all</button>
               </div>
               <div id="overviewMatchesList" class="divide-y divide-[#27272A]">
                 <div class="p-6 text-[13px] text-[#A1A1AA]">Loading matches...</div>
               </div>
             </div>
 
-            <!-- Right 5 Cols: Recent Reports + Real Activity Feed -->
             <div class="lg:col-span-5 space-y-6">
               <div class="bg-[#141416] border border-[#27272A] rounded-lg overflow-hidden">
                 <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-3">
                   <div>
-                    <h3 class="text-[15px] font-semibold text-[#FAFAFA]">Recent Reports</h3>
+                    <h2 class="text-[15px] font-semibold text-[#FAFAFA]">Recent Reports</h2>
                     <p class="text-[12px] text-[#A1A1AA] mt-0.5">Latest open submissions across zones.</p>
                   </div>
-                  <button type="button" onclick="switchView('items')" class="text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition shrink-0 focus-ring rounded px-1.5 py-0.5">Directory</button>
+                  <button type="button" data-action="switch-view" data-view="items" class="text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition shrink-0 focus-ring rounded px-1.5 py-0.5">Directory</button>
                 </div>
                 <div id="overviewItemsList" class="divide-y divide-[#27272A]">
                   <div class="p-6 text-[13px] text-[#A1A1AA]">Loading items...</div>
@@ -403,10 +323,10 @@
               <div class="bg-[#141416] border border-[#27272A] rounded-lg overflow-hidden">
                 <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-3">
                   <div>
-                    <h3 class="text-[15px] font-semibold text-[#FAFAFA]">Recent Activity</h3>
+                    <h2 class="text-[15px] font-semibold text-[#FAFAFA]">Recent Activity</h2>
                     <p class="text-[12px] text-[#A1A1AA] mt-0.5">Recorded system processing events.</p>
                   </div>
-                  <button type="button" onclick="switchView('activity')" class="text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition shrink-0 focus-ring rounded px-1.5 py-0.5">Logs</button>
+                  <button type="button" data-action="switch-view" data-view="activity" class="text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition shrink-0 focus-ring rounded px-1.5 py-0.5">Logs</button>
                 </div>
                 <div id="overviewActivityList" class="divide-y divide-[#27272A]">
                   <div class="p-6 text-[13px] text-[#A1A1AA]">Loading activity...</div>
@@ -417,14 +337,13 @@
         </section>
 
         <!-- ================= VIEW 2: REPORT ITEM ================= -->
-        <section id="view-report" class="hidden space-y-6" aria-label="Submit Lost or Found Report">
+        <section id="view-report" class="hidden space-y-6" aria-label="Submit Lost or Found Report" aria-hidden="true">
           <div class="border-b border-[#27272A] pb-6">
-            <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Report an Item</h2>
+            <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Report an Item</h1>
             <p class="text-[13px] text-[#A1A1AA] mt-1">Provide a clear description and optional photo. Identifying secrets are stored privately for verification.</p>
           </div>
 
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <!-- Form Card -->
             <div class="lg:col-span-7 bg-[#141416] border border-[#27272A] rounded-lg p-5 sm:p-6">
               <form id="reportForm" class="space-y-5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -455,16 +374,16 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label for="contact_email" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Contact Email</label>
-                    <input id="contact_email" name="contact_email" type="email" required placeholder="name@domain.edu"
+                    <input id="contact_email" name="contact_email" type="email" required placeholder="name@domain.edu" aria-describedby="contactEmailHint"
                       class="w-full h-10 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
-                    <p class="text-[11px] text-[#94949E] mt-1.5">Private. Used only for verification and recovery.</p>
+                    <p id="contactEmailHint" class="text-[11px] text-[#94949E] mt-1.5">Private. Used only for verification and recovery.</p>
                   </div>
 
                   <div>
                     <label for="reported_at" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Date &amp; Time Lost / Found (Optional)</label>
-                    <input id="reported_at" name="reported_at" type="datetime-local"
+                    <input id="reported_at" name="reported_at" type="datetime-local" aria-describedby="reportedAtHint"
                       class="w-full h-10 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
-                    <p class="text-[11px] text-[#94949E] mt-1.5">Defaults to current time if left blank.</p>
+                    <p id="reportedAtHint" class="text-[11px] text-[#94949E] mt-1.5">Defaults to current time if left blank.</p>
                   </div>
                 </div>
 
@@ -477,14 +396,14 @@
 
                 <div>
                   <label for="confidential_evidence" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Confidential Verification Details (Optional)</label>
-                  <textarea id="confidential_evidence" name="confidential_evidence" rows="2"
+                  <textarea id="confidential_evidence" name="confidential_evidence" rows="2" aria-describedby="confidentialHint"
                     placeholder="Private details never shown publicly (stickers inside case, contents, engraving, lockscreen, serial note)..."
                     class="w-full rounded-md border border-[#27272A] bg-[#09090B] p-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition resize-y min-h-[72px]"></textarea>
-                  <p class="text-[11px] text-[#94949E] mt-1.5">Used strictly to generate private ownership questions; never published.</p>
+                  <p id="confidentialHint" class="text-[11px] text-[#94949E] mt-1.5">Used strictly to generate private ownership questions; never published.</p>
                 </div>
 
                 <div>
-                  <label for="image" class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Photo Evidence (Optional)</label>
+                  <span class="block text-[12px] font-medium text-[#A1A1AA] mb-1.5">Photo Evidence (Optional)</span>
                   <div id="dropzone"
                     class="relative rounded-md border border-dashed border-[#27272A] hover:border-[#3F3F46] bg-[#09090B] p-4 ui-transition">
                     <label for="image" class="flex flex-col items-center justify-center text-center cursor-pointer py-3">
@@ -495,10 +414,9 @@
                       </svg>
                       <span id="fileLabel" class="text-[13px] font-medium text-[#FAFAFA]">Click to upload or drag a photo</span>
                       <span class="text-[11px] text-[#94949E] mt-1">JPEG, PNG, or WEBP up to 4 MB</span>
-                      <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" onchange="previewFile(this)" />
+                      <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" />
                     </label>
 
-                    <!-- Image Thumbnail Preview -->
                     <div id="imagePreviewWrap" class="hidden mt-3 pt-3 border-t border-[#27272A] flex items-center justify-between gap-3">
                       <div class="flex items-center gap-3 min-w-0">
                         <img id="imagePreviewThumb" src="" alt="Selected evidence preview" class="w-12 h-12 rounded-md object-cover border border-[#27272A] bg-[#141416]" />
@@ -507,7 +425,7 @@
                           <p id="imagePreviewSize" class="text-[11px] text-[#94949E] font-mono tabular-nums"></p>
                         </div>
                       </div>
-                      <button type="button" onclick="clearSelectedImage()" class="text-[12px] text-[#A1A1AA] hover:text-[#FAFAFA] px-2 py-1 rounded border border-[#27272A] hover:border-[#3F3F46] ui-transition">Remove</button>
+                      <button type="button" data-action="clear-image" class="text-[12px] text-[#A1A1AA] hover:text-[#FAFAFA] px-2 py-1 rounded border border-[#27272A] hover:border-[#3F3F46] ui-transition focus-ring">Remove</button>
                     </div>
                   </div>
                 </div>
@@ -519,7 +437,7 @@
                 </div>
 
                 <div class="pt-1 flex items-center justify-end gap-3">
-                  <button type="button" onclick="resetReportForm()"
+                  <button type="button" data-action="reset-report-form"
                     class="px-4 h-9 rounded-md border border-[#27272A] bg-transparent text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46] text-[13px] font-medium ui-transition focus-ring">
                     Clear
                   </button>
@@ -531,31 +449,29 @@
               </form>
             </div>
 
-            <!-- Right 5 Cols: Privacy Assurance & Latest Submission Result -->
             <div class="lg:col-span-5 space-y-4">
               <div class="bg-[#141416] border border-[#27272A] rounded-lg p-5 space-y-3">
-                <h3 class="text-[13px] font-semibold text-[#FAFAFA]">How protection works</h3>
+                <h2 class="text-[13px] font-semibold text-[#FAFAFA]">How protection works</h2>
                 <ul class="space-y-2.5 text-[12px] text-[#A1A1AA] leading-relaxed">
                   <li class="flex items-start gap-2.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-[#A1A1AA] mt-1.5 shrink-0"></span>
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#A1A1AA] mt-1.5 shrink-0" aria-hidden="true"></span>
                     <span>Public listings display only general category, zone, and redacted summary.</span>
                   </li>
                   <li class="flex items-start gap-2.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-[#A1A1AA] mt-1.5 shrink-0"></span>
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#A1A1AA] mt-1.5 shrink-0" aria-hidden="true"></span>
                     <span>Unique marks and contents are extracted as private verification checks.</span>
                   </li>
                   <li class="flex items-start gap-2.5">
-                    <span class="w-1.5 h-1.5 rounded-full bg-[#A1A1AA] mt-1.5 shrink-0"></span>
+                    <span class="w-1.5 h-1.5 rounded-full bg-[#A1A1AA] mt-1.5 shrink-0" aria-hidden="true"></span>
                     <span>Matches require answering 3 verification questions before issuing a pickup PIN.</span>
                   </li>
                 </ul>
               </div>
 
-              <!-- Submission Result Card (Populated after real POST /api/reports) -->
-              <div id="submissionResultCard" class="hidden bg-[#141416] border border-[#27272A] rounded-lg p-5 space-y-4">
+              <div id="submissionResultCard" class="hidden bg-[#141416] border border-[#27272A] rounded-lg p-5 space-y-4" aria-live="polite">
                 <div class="flex items-center justify-between">
                   <span class="text-[12px] font-medium text-emerald-400">Report Recorded</span>
-                  <button type="button" onclick="switchView('activity')" class="text-[11px] font-mono text-[#A1A1AA] hover:text-[#FAFAFA]">View trace</button>
+                  <button type="button" data-action="switch-view" data-view="activity" class="text-[11px] font-mono text-[#A1A1AA] hover:text-[#FAFAFA] focus-ring rounded px-1">View trace</button>
                 </div>
                 <div id="submissionResultBody" class="space-y-3"></div>
               </div>
@@ -564,27 +480,26 @@
         </section>
 
         <!-- ================= VIEW 3: ITEM DIRECTORY ================= -->
-        <section id="view-items" class="hidden space-y-6" aria-label="Item Directory">
+        <section id="view-items" class="hidden space-y-6" aria-label="Item Directory" aria-hidden="true">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#27272A] pb-6">
             <div>
-              <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Item Directory</h2>
+              <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Item Directory</h1>
               <p class="text-[13px] text-[#A1A1AA] mt-1">Publicly listed reports with private verification attributes automatically redacted.</p>
             </div>
-            <button type="button" onclick="switchView('report')"
+            <button type="button" data-action="switch-view" data-view="report"
               class="self-start sm:self-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
               <span>Report Item</span>
             </button>
           </div>
 
-          <!-- Filter & Search Toolbar -->
           <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div class="inline-flex items-center p-1 rounded-md bg-[#141416] border border-[#27272A] self-start" role="group" aria-label="Filter items by type">
-              <button type="button" data-item-filter="" onclick="setItemFilter('')"
-                class="filter-btn px-3 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition">All</button>
-              <button type="button" data-item-filter="LOST" onclick="setItemFilter('LOST')"
-                class="filter-btn px-3 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Lost</button>
-              <button type="button" data-item-filter="FOUND" onclick="setItemFilter('FOUND')"
-                class="filter-btn px-3 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Found</button>
+              <button type="button" data-item-filter="" aria-pressed="true"
+                class="filter-btn px-3 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition focus-ring">All</button>
+              <button type="button" data-item-filter="LOST" aria-pressed="false"
+                class="filter-btn px-3 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Lost</button>
+              <button type="button" data-item-filter="FOUND" aria-pressed="false"
+                class="filter-btn px-3 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Found</button>
             </div>
 
             <div class="relative w-full sm:w-72">
@@ -592,35 +507,34 @@
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.3-4.3" />
               </svg>
-              <input id="itemSearchInput" type="search" placeholder="Search items, zones, brands..." oninput="renderItemsGrid()"
-                aria-label="Search directory"
+              <label for="itemSearchInput" class="sr-only">Search directory</label>
+              <input id="itemSearchInput" type="search" placeholder="Search items, zones, brands..." aria-label="Search directory"
                 class="w-full h-9 rounded-md border border-[#27272A] bg-[#141416] pl-8 pr-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
             </div>
           </div>
 
-          <!-- Items Grid -->
           <div id="itemsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
         </section>
 
         <!-- ================= VIEW 4: MATCHES & RECOVERY ================= -->
-        <section id="view-matches" class="hidden space-y-6" aria-label="Matches and Ownership Recovery">
+        <section id="view-matches" class="hidden space-y-6" aria-label="Matches and Ownership Recovery" aria-hidden="true">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#27272A] pb-6">
             <div>
-              <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Matches &amp; Recovery</h2>
+              <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Matches &amp; Recovery</h1>
               <p class="text-[13px] text-[#A1A1AA] mt-1">High-confidence pairings identified across lost and found reports.</p>
             </div>
 
             <div class="flex flex-wrap items-center p-1 rounded-md bg-[#141416] border border-[#27272A] self-start gap-1" role="group" aria-label="Filter matches by status">
-              <button type="button" data-match-filter="" onclick="setMatchFilter('')"
-                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition">All</button>
-              <button type="button" data-match-filter="PENDING_VERIFICATION" onclick="setMatchFilter('PENDING_VERIFICATION')"
-                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Pending</button>
-              <button type="button" data-match-filter="MANUAL_REVIEW_REQUIRED" onclick="setMatchFilter('MANUAL_REVIEW_REQUIRED')"
-                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Manual Review</button>
-              <button type="button" data-match-filter="VERIFIED" onclick="setMatchFilter('VERIFIED')"
-                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Verified</button>
-              <button type="button" data-match-filter="RECOVERED" onclick="setMatchFilter('RECOVERED')"
-                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Recovered</button>
+              <button type="button" data-match-filter="" aria-pressed="true"
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition focus-ring">All</button>
+              <button type="button" data-match-filter="PENDING_VERIFICATION" aria-pressed="false"
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Pending</button>
+              <button type="button" data-match-filter="MANUAL_REVIEW_REQUIRED" aria-pressed="false"
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Manual Review</button>
+              <button type="button" data-match-filter="VERIFIED" aria-pressed="false"
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Verified</button>
+              <button type="button" data-match-filter="RECOVERED" aria-pressed="false"
+                class="match-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Recovered</button>
             </div>
           </div>
 
@@ -629,23 +543,22 @@
           </div>
         </section>
 
-        <!-- ================= VIEW 5: SECURITY DESK (STAFF WORKSPACE) ================= -->
-        <section id="view-desk" class="hidden space-y-6" aria-label="Security Desk Staff Dashboard">
+        <!-- ================= VIEW 5: SECURITY DESK ================= -->
+        <section id="view-desk" class="hidden space-y-6" aria-label="Security Desk Staff Dashboard" aria-hidden="true">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#27272A] pb-6">
             <div>
-              <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Security Desk</h2>
+              <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Security Desk</h1>
               <p class="text-[13px] text-[#A1A1AA] mt-1">Staff authorization required to redeem recovery PINs and adjudicate manual reviews.</p>
             </div>
-            <button id="deskSignOutBtn" type="button" onclick="clearStaffSession()"
+            <button id="deskSignOutBtn" type="button" data-action="clear-staff"
               class="hidden self-start sm:self-auto px-3 py-1.5 rounded-md border border-[#27272A] bg-[#141416] text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">
               Lock Desk
             </button>
           </div>
 
-          <!-- Staff Auth Card -->
           <div id="deskAuthCard" class="bg-[#141416] border border-[#27272A] rounded-lg p-5 sm:p-6 max-w-xl space-y-4">
             <div>
-              <h3 class="text-[15px] font-semibold text-[#FAFAFA]">Staff Authentication</h3>
+              <h2 class="text-[15px] font-semibold text-[#FAFAFA]">Staff Authentication</h2>
               <p class="text-[12px] text-[#A1A1AA] mt-1">Enter your Security Desk staff token to manage claims, PIN handovers, and manual reviews.</p>
             </div>
             <form id="staffAuthForm" class="space-y-4">
@@ -668,7 +581,6 @@
             </form>
           </div>
 
-          <!-- Authenticated Desk Workspace -->
           <div id="deskWorkspace" class="hidden space-y-6">
             <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4">
@@ -695,36 +607,36 @@
 
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex flex-wrap items-center p-1 rounded-md bg-[#141416] border border-[#27272A] gap-1" role="group" aria-label="Filter Security Desk queue">
-                <button type="button" data-desk-filter="" onclick="setDeskFilter('')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition">All</button>
-                <button type="button" data-desk-filter="MANUAL_REVIEW_REQUIRED" onclick="setDeskFilter('MANUAL_REVIEW_REQUIRED')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Manual Review</button>
-                <button type="button" data-desk-filter="VERIFIED" onclick="setDeskFilter('VERIFIED')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Ready for Pickup</button>
-                <button type="button" data-desk-filter="PENDING_VERIFICATION" onclick="setDeskFilter('PENDING_VERIFICATION')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Pending</button>
-                <button type="button" data-desk-filter="RECOVERED" onclick="setDeskFilter('RECOVERED')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Recovered</button>
-                <button type="button" data-desk-filter="REJECTED" onclick="setDeskFilter('REJECTED')" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Rejected</button>
+                <button type="button" data-desk-filter="" aria-pressed="true" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium bg-[#FAFAFA] text-[#09090B] ui-transition focus-ring">All</button>
+                <button type="button" data-desk-filter="MANUAL_REVIEW_REQUIRED" aria-pressed="false" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Manual Review</button>
+                <button type="button" data-desk-filter="VERIFIED" aria-pressed="false" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Ready for Pickup</button>
+                <button type="button" data-desk-filter="PENDING_VERIFICATION" aria-pressed="false" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Pending</button>
+                <button type="button" data-desk-filter="RECOVERED" aria-pressed="false" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Recovered</button>
+                <button type="button" data-desk-filter="REJECTED" aria-pressed="false" class="desk-filter-btn px-2.5 py-1 rounded text-[12px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition focus-ring">Rejected</button>
               </div>
-              <button type="button" onclick="loadStaffDesk()" class="px-3 py-1.5 rounded-md border border-[#27272A] bg-[#141416] text-[12px] text-[#FAFAFA] hover:border-[#3F3F46] ui-transition">Refresh Queue</button>
+              <button type="button" data-action="load-desk" class="px-3 py-1.5 rounded-md border border-[#27272A] bg-[#141416] text-[12px] text-[#FAFAFA] hover:border-[#3F3F46] ui-transition focus-ring">Refresh Queue</button>
             </div>
 
             <div id="deskQueueList" class="space-y-4"></div>
           </div>
         </section>
 
-        <!-- ================= VIEW 6: PIPELINE & LOGS (TECHNICAL VIEW) ================= -->
-        <section id="view-activity" class="hidden space-y-6" aria-label="System Pipeline and Audit Logs">
+        <!-- ================= VIEW 6: PIPELINE & LOGS ================= -->
+        <section id="view-activity" class="hidden space-y-6" aria-label="System Pipeline and Audit Logs" aria-hidden="true">
           <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#27272A] pb-6">
             <div>
-              <h2 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Pipeline &amp; Audit Logs</h2>
+              <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[#FAFAFA]">Pipeline &amp; Audit Logs</h1>
               <p class="text-[13px] text-[#A1A1AA] mt-1">Backend agent execution steps, latency telemetry, and audit history.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <label for="adminTokenInput" class="sr-only">Admin token</label>
               <input id="adminTokenInput" type="password" placeholder="Admin token" aria-label="Admin token"
                 class="h-8 w-36 rounded-md border border-[#27272A] bg-[#09090B] px-2.5 text-[12px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
-              <button id="resetBtn" type="button" onclick="resetDemoData()"
+              <button id="resetBtn" type="button" data-action="reset-demo"
                 class="px-3 py-1.5 rounded-md border border-[#27272A] bg-[#141416] text-[#A1A1AA] hover:text-[#FAFAFA] hover:border-[#3F3F46] text-[12px] font-medium ui-transition focus-ring">
                 Reset Baseline
               </button>
-              <button id="demoBtn" type="button" onclick="runLiveDemo()"
+              <button id="demoBtn" type="button" data-action="run-demo"
                 class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition focus-ring disabled:opacity-50">
                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
                 <span id="demoBtnText">Run Sample Pipeline</span>
@@ -732,7 +644,6 @@
             </div>
           </div>
 
-          <!-- Pipeline Stage Status Strip -->
           <div class="bg-[#141416] border border-[#27272A] rounded-lg p-4">
             <div class="flex items-center justify-between mb-3">
               <span class="text-[11px] font-medium uppercase tracking-wider text-[#94949E]">Execution Stages</span>
@@ -747,10 +658,9 @@
             </div>
           </div>
 
-          <!-- Live Trace & Audit Log Stream -->
           <div class="bg-[#141416] border border-[#27272A] rounded-lg overflow-hidden">
             <div class="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between">
-              <h3 class="text-[13px] font-semibold text-[#FAFAFA]">Execution &amp; Audit Trace</h3>
+              <h2 class="text-[13px] font-semibold text-[#FAFAFA]">Execution &amp; Audit Trace</h2>
               <span id="statStatus" class="text-[12px] font-mono text-[#A1A1AA]">Ready</span>
             </div>
             <div id="tracePanel" aria-live="polite" class="divide-y divide-[#27272A] font-mono text-[12px] max-h-[460px] overflow-y-auto">
@@ -764,17 +674,17 @@
   </div>
 
   <!-- Ownership Verification & Recovery Modal -->
-  <div id="verifyModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"
+  <div id="verifyModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-hidden="true"
     class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
     <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full max-h-[85dvh] overflow-y-auto shadow-2xl">
       <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-4">
         <div>
-          <h3 id="modalTitle" class="text-[15px] font-semibold text-[#FAFAFA]">Ownership Verification</h3>
+          <h2 id="modalTitle" class="text-[15px] font-semibold text-[#FAFAFA]">Ownership Verification</h2>
           <p class="text-[12px] text-[#A1A1AA] mt-0.5">Answer the verification questions to confirm ownership.</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Close modal"
+        <button id="verifyModalCloseBtn" type="button" data-action="close-verify" aria-label="Close modal"
           class="p-1.5 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] ui-transition focus-ring">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         </button>
@@ -786,17 +696,17 @@
   </div>
 
   <!-- Item Detail Modal -->
-  <div id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle"
+  <div id="itemModal" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle" aria-hidden="true"
     class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
     <div class="bg-[#141416] border border-[#27272A] rounded-lg max-w-lg w-full max-h-[85dvh] overflow-y-auto shadow-2xl">
       <div class="px-5 py-4 border-b border-[#27272A] flex items-center justify-between gap-4">
         <div>
-          <h3 id="itemModalTitle" class="text-[15px] font-semibold text-[#FAFAFA]">Item Details</h3>
+          <h2 id="itemModalTitle" class="text-[15px] font-semibold text-[#FAFAFA]">Item Details</h2>
           <p id="itemModalSubtitle" class="text-[12px] text-[#A1A1AA] font-mono mt-0.5"></p>
         </div>
-        <button type="button" onclick="closeItemModal()" aria-label="Close item details"
+        <button id="itemModalCloseBtn" type="button" data-action="close-item" aria-label="Close item details"
           class="p-1.5 rounded-md text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#18181B] ui-transition focus-ring">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         </button>
@@ -805,1380 +715,10 @@
     </div>
   </div>
 
-  <script>
-    // Application State
-    let currentView = 'overview';
-    let allItems = [];
-    let allMatches = [];
-    let currentItemFilter = '';
-    let currentMatchFilter = '';
-    let activeMatchId = null;
-    let activeQuestions = [];
-    let activeChallengeToken = null;
-    const verifiedReceipts = {}; // Stores recovery handoff receipt returned upon successful verification in this session
-    const CLAIM_TOKENS_KEY = 'reclaim_claim_tokens_map';
-
-    function getClaimTokenMap() {
-      try {
-        const raw = localStorage.getItem(CLAIM_TOKENS_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-      } catch (_) {
-        return {};
-      }
-    }
-
-    function getStoredClaimTokens() {
-      return Object.values(getClaimTokenMap()).filter(Boolean);
-    }
-
-    function getClaimTokenForMatch(matchId) {
-      const match = allMatches.find(m => m.id === matchId);
-      if (!match || !match.lost_item_id) return null;
-      return getClaimTokenMap()[match.lost_item_id] || null;
-    }
-
-    function saveClaimToken(itemId, token) {
-      if (!itemId || !token) return;
-      const map = getClaimTokenMap();
-      map[itemId] = token;
-      try {
-        localStorage.setItem(CLAIM_TOKENS_KEY, JSON.stringify(map));
-      } catch (_) {}
-    }
-
-    const VIEW_META = {
-      overview: { title: 'Overview', subtitle: "Lost doesn't mean gone." },
-      report: { title: 'Report Item', subtitle: 'Submit a lost or found case' },
-      items: { title: 'Directory', subtitle: 'Public privacy-redacted listings' },
-      matches: { title: 'Matches & Recovery', subtitle: 'Verify ownership and issue pickup PINs' },
-      desk: { title: 'Security Desk', subtitle: 'Staff PIN redemption and manual review' },
-      activity: { title: 'Pipeline & Logs', subtitle: 'Execution trace and audit history' },
-    };
-
-    let deskMatches = [];
-    let currentDeskFilter = '';
-    const STAFF_TOKEN_KEY = 'reclaim_staff_token';
-    const STAFF_ID_KEY = 'reclaim_staff_id';
-
-    function getStaffToken() {
-      try { return sessionStorage.getItem(STAFF_TOKEN_KEY) || ''; } catch (_) { return ''; }
-    }
-    function getStaffId() {
-      try { return sessionStorage.getItem(STAFF_ID_KEY) || 'desk-officer-1'; } catch (_) { return 'desk-officer-1'; }
-    }
-
-    function escapeHtml(str) {
-      if (str === null || str === undefined) return '';
-      return String(str).replace(/[&<>"']/g, m => ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;'
-      }[m]));
-    }
-
-    function formatDate(isoStr) {
-      if (!isoStr) return '—';
-      const d = new Date(isoStr);
-      if (Number.isNaN(d.getTime())) return escapeHtml(isoStr);
-      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' · ' +
-             d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    }
-
-    function formatBytes(bytes) {
-      if (!bytes) return '0 B';
-      if (bytes < 1024) return `${bytes} B`;
-      if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
-      return `${(bytes / 1048576).toFixed(2)} MB`;
-    }
-
-    function toggleMobileSidebar(open) {
-      const sidebar = document.getElementById('sidebar');
-      const backdrop = document.getElementById('sidebarBackdrop');
-      if (open) {
-        sidebar.classList.remove('-translate-x-full');
-        backdrop.classList.remove('hidden');
-      } else {
-        sidebar.classList.add('-translate-x-full');
-        backdrop.classList.add('hidden');
-      }
-    }
-
-    function switchView(viewName) {
-      if (!VIEW_META[viewName]) viewName = 'overview';
-      currentView = viewName;
-
-      Object.keys(VIEW_META).forEach(v => {
-        const el = document.getElementById(`view-${v}`);
-        if (el) el.classList.toggle('hidden', v !== viewName);
-      });
-
-      document.querySelectorAll('.nav-item').forEach(btn => {
-        const isActive = btn.dataset.nav === viewName;
-        btn.classList.toggle('bg-[#18181B]', isActive);
-        btn.classList.toggle('text-[#FAFAFA]', isActive);
-        btn.classList.toggle('text-[#A1A1AA]', !isActive);
-        const icon = btn.querySelector('svg');
-        if (icon) {
-          icon.classList.toggle('text-[#FAFAFA]', isActive);
-          icon.classList.toggle('text-[#A1A1AA]', !isActive);
-        }
-      });
-
-      document.getElementById('topbarTitle').textContent = VIEW_META[viewName].title;
-      document.getElementById('topbarSubtitle').textContent = VIEW_META[viewName].subtitle;
-
-      if (viewName === 'desk' && getStaffToken()) {
-        loadStaffDesk();
-      }
-
-      toggleMobileSidebar(false);
-    }
-
-    function openReportShortcut(type) {
-      const select = document.getElementById('report_type');
-      if (select && (type === 'LOST' || type === 'FOUND')) {
-        select.value = type;
-      }
-      switchView('report');
-    }
-
-    function showBanner(message, variant = 'neutral') {
-      const banner = document.getElementById('globalBanner');
-      const dot = document.getElementById('globalBannerDot');
-      const text = document.getElementById('globalBannerText');
-
-      banner.className = 'mx-4 sm:mx-6 lg:mx-8 mt-4 px-4 py-3 rounded-lg border text-[13px] flex items-center justify-between gap-3';
-      if (variant === 'error') {
-        banner.classList.add('bg-red-950/30', 'border-red-900/60', 'text-red-200');
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-red-400 shrink-0';
-      } else if (variant === 'success') {
-        banner.classList.add('bg-emerald-950/30', 'border-emerald-900/60', 'text-emerald-200');
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0';
-      } else {
-        banner.classList.add('bg-[#141416]', 'border-[#27272A]', 'text-[#FAFAFA]');
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-[#A1A1AA] shrink-0';
-      }
-      text.textContent = message;
-    }
-
-    function hideBanner() {
-      document.getElementById('globalBanner').classList.add('hidden');
-    }
-
-    // File Preview & Drag-and-Drop
-    function previewFile(input) {
-      const file = input.files && input.files[0];
-      const label = document.getElementById('fileLabel');
-      const wrap = document.getElementById('imagePreviewWrap');
-      const thumb = document.getElementById('imagePreviewThumb');
-      const nameEl = document.getElementById('imagePreviewName');
-      const sizeEl = document.getElementById('imagePreviewSize');
-
-      if (!file) {
-        clearSelectedImage(false);
-        return;
-      }
-
-      if (file.size > 4 * 1024 * 1024) {
-        showBanner('Image exceeds the 4 MB limit. Please choose a smaller file.', 'error');
-        clearSelectedImage(true);
-        return;
-      }
-
-      label.textContent = 'Replace attached photo';
-      nameEl.textContent = file.name;
-      sizeEl.textContent = formatBytes(file.size);
-      wrap.classList.remove('hidden');
-
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        thumb.src = ev.target.result;
-      };
-      reader.readAsDataURL(file);
-    }
-
-    function clearSelectedImage(resetInput = true) {
-      const input = document.getElementById('image');
-      if (resetInput && input) input.value = '';
-      document.getElementById('fileLabel').textContent = 'Click to upload or drag a photo';
-      document.getElementById('imagePreviewWrap').classList.add('hidden');
-      document.getElementById('imagePreviewThumb').src = '';
-    }
-
-    function resetReportForm() {
-      const form = document.getElementById('reportForm');
-      if (form) form.reset();
-      clearSelectedImage(false);
-      document.getElementById('submissionResultCard').classList.add('hidden');
-    }
-
-    // Drag & Drop support on dropzone
-    (function setupDropzone() {
-      const dz = document.getElementById('dropzone');
-      const input = document.getElementById('image');
-      if (!dz || !input) return;
-
-      ['dragenter', 'dragover'].forEach(evt => {
-        dz.addEventListener(evt, (e) => {
-          e.preventDefault();
-          dz.classList.add('border-[#FAFAFA]');
-        });
-      });
-      ['dragleave', 'drop'].forEach(evt => {
-        dz.addEventListener(evt, (e) => {
-          e.preventDefault();
-          dz.classList.remove('border-[#FAFAFA]');
-        });
-      });
-      dz.addEventListener('drop', (e) => {
-        const files = e.dataTransfer?.files;
-        if (files && files.length) {
-          input.files = files;
-          previewFile(input);
-        }
-      });
-    })();
-
-    // Pipeline Highlights & Trace Renderer
-    function highlightAgent(agentName) {
-      document.querySelectorAll('.agent-pill').forEach(el => {
-        el.classList.remove('border-[#FAFAFA]', 'text-[#FAFAFA]', 'bg-[#18181B]');
-        el.classList.add('border-[#27272A]', 'text-[#A1A1AA]', 'bg-[#09090B]');
-      });
-      const pill = document.getElementById(`pill-${agentName}`);
-      if (pill) {
-        pill.classList.remove('border-[#27272A]', 'text-[#A1A1AA]', 'bg-[#09090B]');
-        pill.classList.add('border-[#FAFAFA]', 'text-[#FAFAFA]', 'bg-[#18181B]');
-      }
-    }
-
-    function renderTrace(traces) {
-      const panel = document.getElementById('tracePanel');
-      if (!traces || !traces.length) return;
-      panel.innerHTML = traces.map(t => {
-        highlightAgent(t.agent);
-        const ok = (t.status || '').toLowerCase() !== 'error';
-        return `
-          <div class="px-5 py-3.5 flex items-start justify-between gap-4 hover:bg-[#18181B]/50 ui-transition">
-            <div class="min-w-0 space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A] text-[#FAFAFA] text-[11px]">${escapeHtml(t.agent)}</span>
-                <span class="text-[#FAFAFA]">${escapeHtml(t.action)}</span>
-              </div>
-              <p class="text-[#A1A1AA] text-[11px] leading-relaxed">${escapeHtml(t.detail || '')}</p>
-            </div>
-            <div class="text-right shrink-0 space-y-1">
-              <span class="inline-block px-2 py-0.5 rounded text-[11px] border ${ok ? 'border-emerald-900/70 bg-emerald-950/30 text-emerald-400' : 'border-red-900/70 bg-red-950/30 text-red-400'}">${escapeHtml(t.status || 'OK')}</span>
-              <div class="text-[#94949E] text-[11px] tabular-nums">${t.latency_ms ?? 0} ms</div>
-            </div>
-          </div>`;
-      }).join('');
-      const totalMs = traces.reduce((s, t) => s + (t.latency_ms || 0), 0);
-      document.getElementById('statLatency').textContent = `Last run: ${totalMs} ms`;
-    }
-
-    // Metrics Calculation from Real Backend Data
-    function updateDashboardMetrics() {
-      const lostCount = allItems.filter(i => i.report_type === 'LOST').length;
-      const foundCount = allItems.filter(i => i.report_type === 'FOUND').length;
-      const pendingCount = allMatches.filter(m => m.status !== 'VERIFIED').length;
-      const verifiedCount = allMatches.filter(m => m.status === 'VERIFIED').length;
-
-      document.getElementById('statItems').textContent = allItems.length;
-      document.getElementById('statItemsBreakdown').textContent = `${lostCount} lost · ${foundCount} found`;
-      document.getElementById('navCountItems').textContent = allItems.length;
-
-      document.getElementById('statMatches').textContent = allMatches.length;
-      document.getElementById('statPendingMatches').textContent = `${pendingCount} pending verification`;
-      document.getElementById('navCountMatches').textContent = allMatches.length;
-
-      document.getElementById('statVerified').textContent = verifiedCount;
-
-      if (allMatches.length > 0) {
-        const avg = Math.round(allMatches.reduce((acc, m) => acc + (m.confidence_score || 0), 0) / allMatches.length);
-        document.getElementById('statAvgConfidence').textContent = `${avg}%`;
-      } else {
-        document.getElementById('statAvgConfidence').textContent = '—';
-      }
-    }
-
-    async function parseJsonSafe(res) {
-      const text = await res.text();
-      if (!text) return {};
-      try {
-        return JSON.parse(text);
-      } catch (_) {
-        return { detail: text };
-      }
-    }
-
-    // Items Loading & Rendering
-    async function loadItems(reportType = currentItemFilter) {
-      const url = reportType ? `/api/items?report_type=${encodeURIComponent(reportType)}` : '/api/items';
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('Failed to load directory items');
-      const items = await res.json();
-
-      if (!reportType) {
-        allItems = items;
-        updateDashboardMetrics();
-        renderOverviewItems();
-      }
-      if (reportType === currentItemFilter) {
-        renderItemsGrid(items);
-      }
-    }
-
-    function setItemFilter(type) {
-      currentItemFilter = type;
-      document.querySelectorAll('.filter-btn').forEach(btn => {
-        const active = btn.dataset.itemFilter === type;
-        btn.classList.toggle('bg-[#FAFAFA]', active);
-        btn.classList.toggle('text-[#09090B]', active);
-        btn.classList.toggle('text-[#A1A1AA]', !active);
-      });
-      loadItems(type).catch(err => showBanner(err.message, 'error'));
-    }
-
-    function getCategoryIconSvg(category) {
-      const cat = (category || '').toLowerCase();
-      if (cat.includes('electron') || cat.includes('audio') || cat.includes('phone') || cat.includes('laptop') || cat.includes('tech')) {
-        return `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="12" rx="2"/><path d="M2 20h20"/></svg>`;
-      }
-      if (cat.includes('bag') || cat.includes('backpack') || cat.includes('luggage')) {
-        return `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20V8a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v12"/><path d="M4 10h16v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8z"/><path d="M9 10v4h6v-4"/></svg>`;
-      }
-      if (cat.includes('wallet') || cat.includes('card') || cat.includes('id') || cat.includes('document')) {
-        return `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>`;
-      }
-      if (cat.includes('key')) {
-        return `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>`;
-      }
-      if (cat.includes('bottle') || cat.includes('drink') || cat.includes('flask')) {
-        return `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4v3l2 3v12a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V8l2-3V2z"/></svg>`;
-      }
-      if (cat.includes('cloth') || cat.includes('apparel') || cat.includes('watch') || cat.includes('access')) {
-        return `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>`;
-      }
-      return `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>`;
-    }
-
-    function renderItemThumbnail(item, sizeClass = 'w-11 h-11') {
-      if (item && item.image_b64) {
-        const src = String(item.image_b64).startsWith('data:')
-          ? item.image_b64
-          : `data:image/jpeg;base64,${item.image_b64}`;
-        return `<img src="${escapeHtml(src)}" alt="${escapeHtml(item.item_name || 'Item photo')}" class="${sizeClass} rounded-md object-cover border border-[#27272A] bg-[#09090B] shrink-0" />`;
-      }
-      return `<div class="${sizeClass} rounded-md border border-[#27272A] bg-[#09090B] flex items-center justify-center text-[#A1A1AA] shrink-0" aria-hidden="true">${getCategoryIconSvg(item?.category)}</div>`;
-    }
-
-    function renderItemsGrid(itemsOverride = null) {
-      const source = itemsOverride || (currentItemFilter ? allItems.filter(i => i.report_type === currentItemFilter) : allItems);
-      const query = (document.getElementById('itemSearchInput')?.value || '').trim().toLowerCase();
-      const filtered = query
-        ? source.filter(i =>
-            (i.item_name || '').toLowerCase().includes(query) ||
-            (i.public_summary || '').toLowerCase().includes(query) ||
-            (i.location_zone || '').toLowerCase().includes(query) ||
-            (i.brand || '').toLowerCase().includes(query) ||
-            (i.category || '').toLowerCase().includes(query)
-          )
-        : source;
-
-      const grid = document.getElementById('itemsGrid');
-      if (!filtered.length) {
-        grid.innerHTML = `
-          <div class="col-span-full bg-[#141416] border border-[#27272A] rounded-lg p-10 text-center space-y-2">
-            <p class="text-[14px] font-medium text-[#FAFAFA]">No matching items found</p>
-            <p class="text-[13px] text-[#A1A1AA]">${query ? 'Try clearing your search query or switching filters.' : 'Submit a lost or found report to populate the directory.'}</p>
-          </div>`;
-        return;
-      }
-
-      grid.innerHTML = filtered.map(item => {
-        const isLost = item.report_type === 'LOST';
-        const mediaHeader = item.image_b64
-          ? `<div class="mb-3.5 rounded-md overflow-hidden border border-[#27272A] bg-[#09090B] h-36">
-               <img src="${escapeHtml(String(item.image_b64).startsWith('data:') ? item.image_b64 : `data:image/jpeg;base64,${item.image_b64}`)}" alt="${escapeHtml(item.item_name)}" class="w-full h-full object-cover" />
-             </div>`
-          : '';
-        return `
-          <article onclick="openItemModal('${escapeHtml(item.id)}')" tabindex="0" role="button"
-            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openItemModal('${escapeHtml(item.id)}')}"
-            class="bg-[#141416] border border-[#27272A] hover:border-[#3F3F46] rounded-lg p-4 sm:p-5 flex flex-col justify-between cursor-pointer ui-transition focus-ring">
-            <div class="space-y-3">
-              ${mediaHeader}
-              <div class="flex items-start justify-between gap-2">
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[11px] font-medium ${isLost ? 'border-amber-900/60 bg-amber-950/30 text-amber-300' : 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300'}">
-                  <span class="w-1.5 h-1.5 rounded-full ${isLost ? 'bg-amber-400' : 'bg-emerald-400'}"></span>
-                  ${escapeHtml(item.report_type)}
-                </span>
-                <span class="text-[11px] font-mono text-[#94949E] text-right">${escapeHtml(item.location_zone)}</span>
-              </div>
-              <div class="flex items-start gap-3">
-                ${item.image_b64 ? '' : renderItemThumbnail(item, 'w-9 h-9 mt-0.5')}
-                <div class="min-w-0 space-y-1.5">
-                  <h3 class="text-[14px] font-semibold text-[#FAFAFA] leading-snug break-words">${escapeHtml(item.item_name)}</h3>
-                  <p class="text-[12px] text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(item.public_summary || item.distinguishing_marks)}</p>
-                </div>
-              </div>
-            </div>
-            <div class="mt-4 pt-3 border-t border-[#27272A] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#94949E]">
-              <span>${escapeHtml(item.category || 'General')} · ${escapeHtml(item.primary_color || 'Unspecified')}</span>
-              <span class="font-mono">${formatDate(item.reported_at)}</span>
-            </div>
-          </article>`;
-      }).join('');
-    }
-
-    function renderOverviewItems() {
-      const container = document.getElementById('overviewItemsList');
-      if (!allItems.length) {
-        container.innerHTML = `<div class="p-6 text-center text-[13px] text-[#A1A1AA]">No open reports yet.</div>`;
-        return;
-      }
-      container.innerHTML = allItems.slice(0, 5).map(item => {
-        const isLost = item.report_type === 'LOST';
-        return `
-          <button type="button" onclick="openItemModal('${escapeHtml(item.id)}')"
-            class="w-full text-left px-5 py-3.5 hover:bg-[#18181B]/60 ui-transition flex items-start justify-between gap-3 focus-ring">
-            <div class="flex items-start gap-3 min-w-0">
-              ${renderItemThumbnail(item, 'w-10 h-10 mt-0.5')}
-              <div class="min-w-0 space-y-0.5">
-                <div class="flex items-center gap-2">
-                  <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isLost ? 'bg-amber-400' : 'bg-emerald-400'}"></span>
-                  <span class="text-[13px] font-medium text-[#FAFAFA] leading-snug break-words">${escapeHtml(item.item_name)}</span>
-                </div>
-                <p class="text-[12px] text-[#94949E] leading-snug">${escapeHtml(item.location_zone)} · ${escapeHtml(item.category)}</p>
-              </div>
-            </div>
-            <span class="text-[11px] font-mono text-[#A1A1AA] shrink-0 pt-0.5">${escapeHtml(item.report_type)}</span>
-          </button>`;
-      }).join('');
-    }
-
-    function openItemModal(itemId) {
-      const item = allItems.find(i => i.id === itemId);
-      if (!item) return;
-      const modal = document.getElementById('itemModal');
-      document.getElementById('itemModalTitle').textContent = item.item_name || 'Item Details';
-      document.getElementById('itemModalSubtitle').textContent = `${item.report_type} · ${item.id.slice(0, 8)}`;
-
-      const imgHtml = item.image_b64
-        ? `<div class="rounded-md overflow-hidden border border-[#27272A] bg-[#09090B] max-h-56">
-             <img src="data:image/jpeg;base64,${escapeHtml(item.image_b64)}" alt="${escapeHtml(item.item_name)}" class="w-full h-full object-contain" />
-           </div>`
-        : '';
-
-      document.getElementById('itemModalBody').innerHTML = `
-        ${imgHtml}
-        <div class="grid grid-cols-2 gap-3 text-[12px]">
-          <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <span class="text-[#94949E] block">Location Zone</span>
-            <span class="text-[#FAFAFA] font-medium mt-0.5 block">${escapeHtml(item.location_zone)}</span>
-          </div>
-          <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <span class="text-[#94949E] block">Category &amp; Brand</span>
-            <span class="text-[#FAFAFA] font-medium mt-0.5 block">${escapeHtml(item.category)} · ${escapeHtml(item.brand || 'N/A')}</span>
-          </div>
-          <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <span class="text-[#94949E] block">Primary Color</span>
-            <span class="text-[#FAFAFA] font-medium mt-0.5 block">${escapeHtml(item.primary_color || 'N/A')}</span>
-          </div>
-          <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A]">
-            <span class="text-[#94949E] block">Reported</span>
-            <span class="text-[#FAFAFA] font-medium mt-0.5 block">${formatDate(item.reported_at)}</span>
-          </div>
-        </div>
-        <div class="p-3.5 rounded-md bg-[#09090B] border border-[#27272A] space-y-1.5">
-          <span class="text-[11px] uppercase tracking-wider text-[#94949E] block">Public Summary</span>
-          <p class="text-[13px] text-[#FAFAFA] leading-relaxed">${escapeHtml(item.public_summary || item.distinguishing_marks)}</p>
-        </div>
-        <p class="text-[11px] text-[#94949E]">Private verification facts and contact details are excluded from public listings.</p>
-      `;
-      modal.classList.remove('hidden');
-    }
-
-    function closeItemModal() {
-      document.getElementById('itemModal').classList.add('hidden');
-    }
-
-    // Matches Loading & Rendering
-    async function loadMatches() {
-      const res = await fetch('/api/matches');
-      if (!res.ok) throw new Error('Failed to load matches');
-      allMatches = await res.json();
-      updateDashboardMetrics();
-      renderOverviewMatches();
-      renderMatchesList();
-    }
-
-    function setMatchFilter(status) {
-      currentMatchFilter = status;
-      document.querySelectorAll('.match-filter-btn').forEach(btn => {
-        const active = btn.dataset.matchFilter === status;
-        btn.classList.toggle('bg-[#FAFAFA]', active);
-        btn.classList.toggle('text-[#09090B]', active);
-        btn.classList.toggle('text-[#A1A1AA]', !active);
-      });
-      renderMatchesList();
-    }
-
-    function renderComparisonCard(label, accentClass, item, fallbackName) {
-      const name = item?.item_name || fallbackName;
-      const zone = item?.location_zone || 'Unknown zone';
-      const category = item?.category || 'General';
-      const color = item?.primary_color || '';
-      const brand = item?.brand || '';
-      const metaParts = [zone, category, brand && brand !== 'Unknown' ? brand : '', color && color !== 'Unknown' ? color : ''].filter(Boolean);
-
-      return `
-        <div class="p-3.5 rounded-md bg-[#09090B] border border-[#27272A] space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-medium uppercase tracking-wider ${accentClass}">${escapeHtml(label)}</span>
-            ${item?.reported_at ? `<span class="text-[11px] font-mono text-[#94949E]">${formatDate(item.reported_at)}</span>` : ''}
-          </div>
-          <div class="flex items-start gap-3">
-            ${renderItemThumbnail(item, 'w-12 h-12')}
-            <div class="min-w-0 space-y-1">
-              <p class="text-[13px] font-semibold text-[#FAFAFA] leading-snug break-words">${escapeHtml(name)}</p>
-              <p class="text-[12px] text-[#A1A1AA] leading-snug break-words">${escapeHtml(metaParts.join(' · '))}</p>
-            </div>
-          </div>
-          ${item?.public_summary ? `<p class="text-[12px] text-[#A1A1AA] leading-relaxed pt-2 border-t border-[#27272A]/70 break-words">${escapeHtml(item.public_summary)}</p>` : ''}
-        </div>`;
-    }
-
-    function renderOverviewMatches() {
-      const container = document.getElementById('overviewMatchesList');
-      if (!allMatches.length) {
-        container.innerHTML = `
-          <div class="p-8 text-center space-y-2">
-            <p class="text-[13px] font-medium text-[#FAFAFA]">No active matches yet</p>
-            <p class="text-[12px] text-[#A1A1AA]">New reports are automatically compared against existing open cases.</p>
-          </div>`;
-        return;
-      }
-
-      container.innerHTML = allMatches.slice(0, 4).map(m => {
-        const score = m.confidence_score || 0;
-        const status = m.status || 'PENDING_VERIFICATION';
-        const verified = status === 'VERIFIED';
-        const recovered = status === 'RECOVERED';
-        const rejected = status === 'REJECTED';
-        const manualReview = status === 'MANUAL_REVIEW_REQUIRED';
-        const badgeColor = (verified || recovered) ? 'text-emerald-400' : ((manualReview || rejected) ? 'text-red-400' : 'text-amber-400');
-        const dotColor = (verified || recovered) ? 'bg-emerald-400' : ((manualReview || rejected) ? 'bg-red-400' : 'bg-amber-400');
-        const statusText = recovered ? 'Recovered' : (verified ? 'Verified' : (manualReview ? 'Manual Review Required' : (rejected ? 'Rejected' : 'Pending Verification')));
-
-        return `
-          <div class="p-5 space-y-3.5 hover:bg-[#18181B]/30 ui-transition">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2.5">
-                <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A] text-[11px] font-mono tabular-nums text-[#FAFAFA]">${score}% match</span>
-                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium ${badgeColor}">
-                  <span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>
-                  ${statusText}
-                </span>
-              </div>
-              <span class="text-[11px] font-mono text-[#94949E]">#${escapeHtml(m.id.slice(0, 8))}</span>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A] flex items-start gap-2.5">
-                ${renderItemThumbnail(m.lost_item, 'w-10 h-10 mt-0.5')}
-                <div class="min-w-0 space-y-0.5">
-                  <span class="text-[10px] font-medium uppercase tracking-wider text-amber-400 block">Lost</span>
-                  <p class="text-[12px] font-medium text-[#FAFAFA] leading-snug break-words">${escapeHtml(m.lost_item?.item_name || 'Lost Item')}</p>
-                  <p class="text-[11px] text-[#94949E]">${escapeHtml(m.lost_item?.location_zone || '')}</p>
-                </div>
-              </div>
-              <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A] flex items-start gap-2.5">
-                ${renderItemThumbnail(m.found_item, 'w-10 h-10 mt-0.5')}
-                <div class="min-w-0 space-y-0.5">
-                  <span class="text-[10px] font-medium uppercase tracking-wider text-emerald-400 block">Found</span>
-                  <p class="text-[12px] font-medium text-[#FAFAFA] leading-snug break-words">${escapeHtml(m.found_item?.item_name || 'Found Item')}</p>
-                  <p class="text-[11px] text-[#94949E]">${escapeHtml(m.found_item?.location_zone || '')}</p>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <p class="text-[12px] text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.visual_match_notes || m.match_reasoning)}</p>
-              ${(verified || recovered)
-                ? `<button type="button" onclick="switchView('matches')" class="text-[12px] font-medium text-emerald-400 hover:underline shrink-0 self-start sm:self-center">View status</button>`
-                : ((manualReview || rejected)
-                    ? `<span class="text-[12px] font-medium text-red-400 shrink-0 self-start sm:self-center">${rejected ? 'Closed' : 'Desk review required'}</span>`
-                    : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
-                         class="px-3.5 py-1.5 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition shrink-0 self-start sm:self-center focus-ring">
-                         Verify
-                       </button>`)}
-            </div>
-          </div>`;
-      }).join('');
-    }
-
-    function renderMatchesList() {
-      const list = document.getElementById('matchesList');
-      const filtered = currentMatchFilter
-        ? allMatches.filter(m => m.status === currentMatchFilter)
-        : allMatches;
-
-      if (!filtered.length) {
-        list.innerHTML = `
-          <div class="bg-[#141416] border border-[#27272A] rounded-lg p-10 text-center space-y-2">
-            <p class="text-[14px] font-medium text-[#FAFAFA]">No matches in this view</p>
-            <p class="text-[13px] text-[#A1A1AA]">Submit a new lost or found report to trigger automated matching.</p>
-          </div>`;
-        return;
-      }
-
-      list.innerHTML = filtered.map(m => {
-        const score = m.confidence_score || 0;
-        const status = m.status || 'PENDING_VERIFICATION';
-        const verified = status === 'VERIFIED';
-        const recovered = status === 'RECOVERED';
-        const rejected = status === 'REJECTED';
-        const manualReview = status === 'MANUAL_REVIEW_REQUIRED';
-        const receipt = verifiedReceipts[m.id];
-
-        const statusBadgeClass = (verified || recovered)
-          ? 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300'
-          : ((manualReview || rejected)
-              ? 'border-red-900/60 bg-red-950/30 text-red-300'
-              : 'border-amber-900/60 bg-amber-950/30 text-amber-300');
-        const statusDotClass = (verified || recovered) ? 'bg-emerald-400' : ((manualReview || rejected) ? 'bg-red-400' : 'bg-amber-400');
-        const statusText = recovered
-          ? 'Recovered'
-          : (verified ? 'Ownership Verified' : (manualReview ? 'Manual Review Required' : (rejected ? 'Rejected' : 'Pending Verification')));
-
-        return `
-          <article class="bg-[#141416] border ${(verified || recovered) ? 'border-emerald-900/60' : 'border-[#27272A]'} rounded-lg p-5 sm:p-6 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <span class="px-2.5 py-1 rounded bg-[#09090B] border border-[#27272A] text-[12px] font-mono font-medium tabular-nums text-[#FAFAFA]">
-                  ${score}% Confidence
-                </span>
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-medium ${statusBadgeClass}">
-                  <span class="w-1.5 h-1.5 rounded-full ${statusDotClass}"></span>
-                  ${statusText}
-                </span>
-              </div>
-              <span class="text-[11px] font-mono text-[#94949E]">Match #${escapeHtml(m.id.slice(0, 8))}</span>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              ${renderComparisonCard('Lost Report', 'text-amber-400', m.lost_item, 'Lost Item')}
-              ${renderComparisonCard('Found Report', 'text-emerald-400', m.found_item, 'Found Item')}
-            </div>
-
-            <div class="p-4 rounded-md bg-[#09090B] border border-[#27272A] space-y-3 text-[12px]">
-              <p class="text-[11px] font-medium uppercase tracking-wider text-[#94949E]">Explainable Matching Evidence</p>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-0.5">
-                <div class="space-y-1">
-                  <span class="text-[#94949E] font-medium block">Visual &amp; Image Evidence</span>
-                  <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.visual_match_notes)}</p>
-                </div>
-                <div class="space-y-1">
-                  <span class="text-[#94949E] font-medium block">Description Compatibility</span>
-                  <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.match_reasoning)}</p>
-                </div>
-                <div class="space-y-1">
-                  <span class="text-[#94949E] font-medium block">Location &amp; Timestamp</span>
-                  <p class="text-[#A1A1AA] leading-relaxed break-words">${escapeHtml(m.spatial_temporal_notes)}</p>
-                </div>
-              </div>
-            </div>
-
-            ${(receipt && verified) ? `
-              <div class="p-4 rounded-md bg-[#09090B] border border-emerald-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <span class="text-[11px] font-medium uppercase tracking-wider text-emerald-400">Recovery Handoff PIN</span>
-                  <p class="text-[12px] text-[#A1A1AA] mt-0.5">${escapeHtml(receipt.pickup_desk)}</p>
-                </div>
-                <div class="flex items-center gap-2.5">
-                  <span class="font-mono text-xl font-semibold tracking-widest text-[#FAFAFA] tabular-nums bg-[#141416] border border-[#27272A] px-3.5 py-1.5 rounded">${escapeHtml(receipt.handoff_pin)}</span>
-                  <button type="button" onclick="copyPin('${escapeHtml(receipt.handoff_pin)}', this)"
-                    class="px-2.5 py-1.5 rounded border border-[#27272A] bg-[#141416] text-[12px] text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">
-                    Copy
-                  </button>
-                </div>
-              </div>
-            ` : ''}
-
-            <div class="flex items-center justify-end pt-1">
-              ${recovered
-                ? `<span class="text-[12px] font-medium text-emerald-400">Handover completed · Item marked RECOVERED</span>`
-                : (verified
-                    ? `<span class="text-[12px] font-medium text-emerald-400">Verification complete · Present PIN at Security Desk</span>`
-                    : (manualReview
-                        ? `<span class="text-[12px] text-red-300">Insufficient private evidence — Security Desk review required</span>`
-                        : (rejected
-                            ? `<span class="text-[12px] text-[#94949E]">Claim closed</span>`
-                            : `<button type="button" onclick="openVerifyModal('${escapeHtml(m.id)}')"
-                                class="px-4 py-2 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
-                                Verify Ownership
-                              </button>`)))}
-            </div>
-          </article>`;
-      }).join('');
-    }
-
-    async function copyPin(pin, btn) {
-      try {
-        await navigator.clipboard.writeText(pin);
-        const orig = btn.textContent;
-        btn.textContent = 'Copied';
-        setTimeout(() => { btn.textContent = orig; }, 1500);
-      } catch (_) {
-        showBanner(`Handoff PIN: ${pin}`, 'success');
-      }
-    }
-
-    function renderOverviewActivity(logs) {
-      const container = document.getElementById('overviewActivityList');
-      if (!container) return;
-      if (!logs || !logs.length) {
-        container.innerHTML = `<div class="p-6 text-center text-[13px] text-[#A1A1AA]">No activity recorded yet.</div>`;
-        return;
-      }
-      container.innerHTML = logs.slice(-5).reverse().map(l => `
-        <div class="px-5 py-3 flex items-start justify-between gap-3">
-          <div class="min-w-0 space-y-0.5">
-            <p class="text-[12px] font-medium text-[#FAFAFA] break-words">${escapeHtml(l.action)}</p>
-            <p class="text-[11px] font-mono text-[#94949E]">${escapeHtml(l.agent_name)} · Item #${escapeHtml(String(l.item_id || '').slice(0, 8))}</p>
-          </div>
-          <div class="text-right shrink-0 space-y-0.5">
-            <span class="text-[11px] font-mono text-[#A1A1AA] tabular-nums block">${l.latency_ms ?? 0} ms</span>
-            <span class="text-[11px] text-[#94949E] block">${formatDate(l.timestamp)}</span>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    // Scoped In-App Notifications
-    function toggleNotificationsPopover() {
-      const pop = document.getElementById('notifPopover');
-      const btn = document.getElementById('notifBtn');
-      if (!pop) return;
-      pop.classList.toggle('hidden');
-      const expanded = !pop.classList.contains('hidden');
-      if (btn) btn.setAttribute('aria-expanded', String(expanded));
-      if (expanded) {
-        loadNotifications();
-      }
-    }
-
-    async function loadNotifications() {
-      const tokens = getStoredClaimTokens();
-      const badge = document.getElementById('notifBadge');
-      const list = document.getElementById('notifList');
-      if (!tokens.length) {
-        if (badge) badge.classList.add('hidden');
-        if (list) list.innerHTML = `<div class="p-4 text-[12px] text-[#A1A1AA]">Submit a report to receive scoped match and recovery updates.</div>`;
-        return;
-      }
-      try {
-        const res = await fetch('/api/notifications', {
-          headers: { 'X-Claim-Tokens': tokens.join(',') }
-        });
-        if (!res.ok) return;
-        const items = await res.json();
-        const unread = items.filter(n => !n.is_read).length;
-        if (badge) {
-          badge.textContent = String(unread);
-          badge.classList.toggle('hidden', unread === 0);
-        }
-        if (list) {
-          if (!items.length) {
-            list.innerHTML = `<div class="p-4 text-[12px] text-[#A1A1AA]">No match or recovery notifications for your submitted reports yet.</div>`;
-            return;
-          }
-          list.innerHTML = items.map(n => `
-            <div class="p-3.5 ${n.is_read ? 'opacity-70' : 'bg-[#18181B]/40'} space-y-1.5">
-              <div class="flex items-start justify-between gap-2">
-                <p class="text-[12px] font-semibold text-[#FAFAFA]">${escapeHtml(n.title)}</p>
-                <span class="text-[10px] font-mono text-[#94949E] shrink-0">${formatDate(n.created_at)}</span>
-              </div>
-              <p class="text-[12px] text-[#A1A1AA] leading-relaxed">${escapeHtml(n.message)}</p>
-              <div class="flex items-center justify-between pt-1">
-                <button type="button" onclick="document.getElementById('notifPopover').classList.add('hidden'); switchView('matches');"
-                  class="text-[11px] font-medium text-[#FAFAFA] hover:underline">View match</button>
-                ${n.is_read ? '' : `<button type="button" onclick="markNotificationRead('${escapeHtml(n.id)}')" class="text-[11px] text-[#A1A1AA] hover:text-[#FAFAFA]">Mark read</button>`}
-              </div>
-            </div>
-          `).join('');
-        }
-      } catch (_) {}
-    }
-
-    async function markNotificationRead(notifId) {
-      const tokens = getStoredClaimTokens();
-      if (!tokens.length) return;
-      try {
-        await fetch(`/api/notifications/${encodeURIComponent(notifId)}/read`, {
-          method: 'POST',
-          headers: { 'X-Claim-Tokens': tokens.join(',') }
-        });
-        await loadNotifications();
-      } catch (_) {}
-    }
-
-    // Security Desk Staff Controls
-    document.getElementById('staffAuthForm')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const token = document.getElementById('staffTokenInput').value.trim();
-      const staffId = document.getElementById('staffIdInput').value.trim() || 'desk-officer-1';
-      if (!token) return;
-      try {
-        sessionStorage.setItem(STAFF_TOKEN_KEY, token);
-        sessionStorage.setItem(STAFF_ID_KEY, staffId);
-      } catch (_) {}
-      await loadStaffDesk();
-    });
-
-    function clearStaffSession() {
-      try {
-        sessionStorage.removeItem(STAFF_TOKEN_KEY);
-      } catch (_) {}
-      deskMatches = [];
-      document.getElementById('deskAuthCard').classList.remove('hidden');
-      document.getElementById('deskWorkspace').classList.add('hidden');
-      document.getElementById('deskSignOutBtn').classList.add('hidden');
-    }
-
-    function setDeskFilter(status) {
-      currentDeskFilter = status;
-      document.querySelectorAll('.desk-filter-btn').forEach(btn => {
-        const active = btn.dataset.deskFilter === status;
-        btn.classList.toggle('bg-[#FAFAFA]', active);
-        btn.classList.toggle('text-[#09090B]', active);
-        btn.classList.toggle('text-[#A1A1AA]', !active);
-      });
-      renderDeskQueue();
-    }
-
-    async function loadStaffDesk() {
-      const token = getStaffToken();
-      if (!token) {
-        clearStaffSession();
-        return;
-      }
-      try {
-        const res = await fetch('/api/staff/desk', { headers: { 'X-Staff-Token': token } });
-        const data = await parseJsonSafe(res);
-        if (!res.ok) {
-          clearStaffSession();
-          throw new Error(data.detail || 'Staff authentication failed');
-        }
-        deskMatches = data.matches || [];
-        const c = data.counts || {};
-        document.getElementById('deskCountPending').textContent = c.pending ?? 0;
-        document.getElementById('deskCountManual').textContent = c.manual_review ?? 0;
-        document.getElementById('deskCountVerified').textContent = c.verified ?? 0;
-        document.getElementById('deskCountRecovered').textContent = c.recovered ?? 0;
-        document.getElementById('deskCountRejected').textContent = c.rejected ?? 0;
-
-        document.getElementById('deskAuthCard').classList.add('hidden');
-        document.getElementById('deskWorkspace').classList.remove('hidden');
-        document.getElementById('deskSignOutBtn').classList.remove('hidden');
-        renderDeskQueue();
-      } catch (err) {
-        showBanner(err.message || 'Unable to load Security Desk.', 'error');
-      }
-    }
-
-    function renderDeskQueue() {
-      const container = document.getElementById('deskQueueList');
-      if (!container) return;
-      const items = currentDeskFilter ? deskMatches.filter(m => m.status === currentDeskFilter) : deskMatches;
-      if (!items.length) {
-        container.innerHTML = `<div class="bg-[#141416] border border-[#27272A] rounded-lg p-8 text-center text-[13px] text-[#A1A1AA]">No records in this queue.</div>`;
-        return;
-      }
-
-      container.innerHTML = items.map(m => {
-        const isVerified = m.status === 'VERIFIED';
-        const isManual = m.status === 'MANUAL_REVIEW_REQUIRED' || m.status === 'PENDING_VERIFICATION';
-        const isRecovered = m.status === 'RECOVERED';
-        const isRejected = m.status === 'REJECTED';
-
-        return `
-          <article class="bg-[#141416] border border-[#27272A] rounded-lg p-4 sm:p-5 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A] text-[11px] font-mono text-[#FAFAFA] tabular-nums">${m.confidence_score}% match</span>
-                <span class="px-2 py-0.5 rounded border text-[11px] font-medium ${(isVerified || isRecovered) ? 'border-emerald-900/60 bg-emerald-950/30 text-emerald-300' : ((m.status === 'MANUAL_REVIEW_REQUIRED' || isRejected) ? 'border-red-900/60 bg-red-950/30 text-red-300' : 'border-amber-900/60 bg-amber-950/30 text-amber-300')}">${escapeHtml(m.status)}</span>
-              </div>
-              <span class="text-[11px] font-mono text-[#94949E]">#${escapeHtml(m.id.slice(0, 8))}</span>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-              ${renderComparisonCard('Lost Report', 'text-amber-400', m.lost_item, 'Lost Item')}
-              ${renderComparisonCard('Found Report', 'text-emerald-400', m.found_item, 'Found Item')}
-            </div>
-
-            <div class="p-3.5 rounded-md bg-[#09090B] border border-[#27272A] space-y-1.5 text-[12px]">
-              <p class="text-[#A1A1AA] break-words"><span class="text-[#94949E] font-medium">Visual / Description: </span>${escapeHtml(m.visual_match_notes || m.match_reasoning)}</p>
-              <p class="text-[#A1A1AA] break-words"><span class="text-[#94949E] font-medium">Location &amp; Timing: </span>${escapeHtml(m.spatial_temporal_notes)}</p>
-            </div>
-
-            ${isVerified ? `
-              <form onsubmit="redeemDeskPin(event, '${escapeHtml(m.id)}')" class="p-4 rounded-md bg-[#09090B] border border-[#27272A] space-y-3">
-                <p class="text-[12px] font-medium text-[#FAFAFA]">Confirm Physical Handover (Single-Use PIN Redemption)</p>
-                <div class="flex flex-col sm:flex-row gap-2.5">
-                  <label for="pin_${escapeHtml(m.id)}" class="sr-only">6-digit recovery PIN</label>
-                  <input id="pin_${escapeHtml(m.id)}" type="text" inputmode="numeric" maxlength="6" required placeholder="Enter 6-digit PIN"
-                    class="h-9 flex-1 rounded-md border border-[#27272A] bg-[#141416] px-3 text-[13px] font-mono tracking-widest text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none" />
-                  <button type="submit" class="px-4 h-9 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition shrink-0 focus-ring">
-                    Confirm Handover &amp; Redeem PIN
-                  </button>
-                </div>
-              </form>
-            ` : ''}
-
-            ${isManual ? `
-              <div class="p-4 rounded-md bg-[#09090B] border border-[#27272A] space-y-3">
-                <p class="text-[12px] font-medium text-[#FAFAFA]">Manual Staff Adjudication (Audit Reason Required)</p>
-                <label for="reason_${escapeHtml(m.id)}" class="sr-only">Audit reason</label>
-                <textarea id="reason_${escapeHtml(m.id)}" rows="2" placeholder="Record in-person verification notes or rejection reason (min 5 characters)..."
-                  class="w-full rounded-md border border-[#27272A] bg-[#141416] p-2.5 text-[12px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none"></textarea>
-                <div class="flex flex-wrap items-center justify-end gap-2">
-                  <button type="button" onclick="submitManualReview('${escapeHtml(m.id)}', 'REJECT')"
-                    class="px-3.5 h-8 rounded-md border border-red-900/60 bg-red-950/30 text-red-200 hover:bg-red-950/50 text-[12px] font-medium ui-transition">
-                    Reject Claim
-                  </button>
-                  <button type="button" onclick="submitManualReview('${escapeHtml(m.id)}', 'APPROVE')"
-                    class="px-3.5 h-8 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[12px] font-medium ui-transition">
-                    Approve &amp; Issue PIN
-                  </button>
-                </div>
-              </div>
-            ` : ''}
-
-            ${isRecovered ? `
-              <div class="p-3.5 rounded-md bg-[#09090B] border border-emerald-900/60 text-[12px] text-emerald-300 flex flex-wrap items-center justify-between gap-2">
-                <span>Handover completed by ${escapeHtml(m.pin_redeemed_by || 'staff')}</span>
-                <span class="font-mono text-[11px] text-[#94949E]">${formatDate(m.recovered_at || m.pin_redeemed_at)}</span>
-              </div>
-            ` : ''}
-
-            ${isRejected ? `
-              <div class="p-3.5 rounded-md bg-[#09090B] border border-[#27272A] text-[12px] text-[#A1A1AA]">
-                <span class="text-[#94949E] font-medium">Review Note: </span>${escapeHtml(m.manual_review_reason || 'Closed')}
-              </div>
-            ` : ''}
-          </article>`;
-      }).join('');
-    }
-
-    async function redeemDeskPin(e, matchId) {
-      e.preventDefault();
-      const pin = (document.getElementById(`pin_${matchId}`)?.value || '').trim();
-      const token = getStaffToken();
-      if (!token) return;
-      try {
-        const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/redeem`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Staff-Token': token },
-          body: JSON.stringify({ pin, staff_id: getStaffId() })
-        });
-        const data = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(data.detail || 'PIN redemption failed');
-        showBanner('Handover confirmed. Match and items marked RECOVERED.', 'success');
-        await Promise.all([loadStaffDesk(), refreshAll()]);
-      } catch (err) {
-        showBanner(err.message || 'PIN redemption failed.', 'error');
-      }
-    }
-
-    async function submitManualReview(matchId, decision) {
-      const reason = (document.getElementById(`reason_${matchId}`)?.value || '').trim();
-      const token = getStaffToken();
-      if (!token) return;
-      if (reason.length < 5) {
-        showBanner('Please enter an audit reason (at least 5 characters).', 'error');
-        return;
-      }
-      try {
-        const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/manual-review`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Staff-Token': token },
-          body: JSON.stringify({ decision, audit_reason: reason, staff_id: getStaffId() })
-        });
-        const data = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(data.detail || 'Manual review submission failed');
-        if (decision === 'APPROVE' && data.handoff?.handoff_pin) {
-          showBanner(`Approved. Issued single-use pickup PIN: ${data.handoff.handoff_pin}`, 'success');
-        } else {
-          showBanner(`Manual review recorded: ${decision}.`, 'neutral');
-        }
-        await Promise.all([loadStaffDesk(), refreshAll()]);
-      } catch (err) {
-        showBanner(err.message || 'Manual review failed.', 'error');
-      }
-    }
-
-    // Audit Logs
-    async function loadAuditLogs() {
-      const res = await fetch('/api/audit-logs');
-      if (!res.ok) return;
-      const logs = await res.json();
-      renderOverviewActivity(logs);
-      if (logs && logs.length) {
-        renderTrace(logs.slice(-12).reverse().map(l => ({
-          agent: l.agent_name,
-          action: l.action,
-          latency_ms: l.latency_ms,
-          status: l.status || 'SUCCESS',
-          detail: l.detail || `Item ${String(l.item_id || '').slice(0, 8)} · ${formatDate(l.timestamp)}`
-        })));
-      }
-    }
-
-    // Report Form Submission
-    document.getElementById('reportForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = document.getElementById('submitBtn');
-      const origHtml = btn.innerHTML;
-      btn.disabled = true;
-      btn.textContent = 'Submitting & Analyzing...';
-
-      try {
-        const formData = new FormData(e.target);
-        const rawReportedAt = formData.get('reported_at');
-        if (rawReportedAt && typeof rawReportedAt === 'string' && rawReportedAt.trim()) {
-          const parsedLocal = new Date(rawReportedAt);
-          if (!Number.isNaN(parsedLocal.getTime())) {
-            formData.set('reported_at', parsedLocal.toISOString());
-          }
-        }
-        const res = await fetch('/api/reports', { method: 'POST', body: formData });
-        const data = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(data.detail || 'Report submission failed');
-
-        if (data.claim_token && data.item?.id) saveClaimToken(data.item.id, data.claim_token);
-        if (data.trace) renderTrace(data.trace);
-
-        const item = data.item;
-        const matchCount = Array.isArray(data.matches) ? data.matches.length : 0;
-
-        const resultCard = document.getElementById('submissionResultCard');
-        const resultBody = document.getElementById('submissionResultBody');
-        resultBody.innerHTML = `
-          <div>
-            <p class="text-[14px] font-semibold text-[#FAFAFA]">${escapeHtml(item.item_name)}</p>
-            <p class="text-[12px] text-[#A1A1AA] mt-1">${escapeHtml(item.public_summary)}</p>
-          </div>
-          <div class="flex flex-wrap gap-2 text-[11px] font-mono text-[#A1A1AA]">
-            <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A]">${escapeHtml(item.report_type)}</span>
-            <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A]">${escapeHtml(item.category)}</span>
-            <span class="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A]">${escapeHtml(item.location_zone)}</span>
-          </div>
-          ${data.claim_token ? `
-            <div class="p-3 rounded-md bg-[#09090B] border border-[#27272A] space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] text-[#94949E]">Private Claim Token (save for verification)</span>
-                <button type="button" onclick="copyPin('${escapeHtml(data.claim_token)}', this)" class="text-[11px] text-[#FAFAFA] hover:underline">Copy</button>
-              </div>
-              <p class="font-mono text-[11px] text-[#FAFAFA] break-all">${escapeHtml(data.claim_token)}</p>
-            </div>
-          ` : ''}
-          <div class="pt-2 border-t border-[#27272A] flex items-center justify-between">
-            <span class="text-[12px] text-[#A1A1AA]">${matchCount ? `${matchCount} potential match${matchCount > 1 ? 'es' : ''} found` : 'No immediate matches yet'}</span>
-            ${matchCount ? `<button type="button" onclick="switchView('matches')" class="text-[12px] font-medium text-[#FAFAFA] hover:underline">Review matches</button>` : ''}
-          </div>
-        `;
-        resultCard.classList.remove('hidden');
-
-        e.target.reset();
-        clearSelectedImage(false);
-        showBanner('Report recorded and scanned for matches.', 'success');
-        await Promise.all([loadItems(''), loadMatches(), loadNotifications()]);
-      } catch (err) {
-        showBanner(err.message || 'Unable to submit report.', 'error');
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = origHtml;
-      }
-    });
-
-    // Ownership Verification Modal & Flow
-    async function openVerifyModal(matchId) {
-      activeMatchId = matchId;
-      const modal = document.getElementById('verifyModal');
-      const body = document.getElementById('modalBody');
-      modal.classList.remove('hidden');
-
-      const matchToken = getClaimTokenForMatch(matchId);
-      if (!matchToken) {
-        body.innerHTML = `
-          <form id="claimTokenPromptForm" class="space-y-4">
-            <p class="text-[12px] text-[#A1A1AA] leading-relaxed">
-              Ownership verification requires the private claim token issued when the lost report was submitted.
-            </p>
-            <div>
-              <label for="manualClaimToken" class="block text-[12px] font-medium text-[#FAFAFA] mb-1.5">Lost Report Claim Token</label>
-              <input id="manualClaimToken" type="password" required placeholder="Paste your private claim token"
-                class="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] font-mono text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
-            </div>
-            <div class="pt-1 flex items-center justify-end gap-2.5">
-              <button type="button" onclick="closeModal()" class="px-3.5 h-9 rounded-md border border-[#27272A] text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA]">Cancel</button>
-              <button type="submit" class="px-4 h-9 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium">Continue</button>
-            </div>
-          </form>`;
-        document.getElementById('claimTokenPromptForm').addEventListener('submit', (e) => {
-          e.preventDefault();
-          const entered = document.getElementById('manualClaimToken').value.trim();
-          const matchObj = allMatches.find(m => m.id === matchId);
-          if (entered && matchObj?.lost_item_id) {
-            saveClaimToken(matchObj.lost_item_id, entered);
-          }
-          openVerifyModal(matchId);
-        });
-        return;
-      }
-
-      body.innerHTML = `<p class="text-[13px] text-[#A1A1AA]">Generating private ownership challenge questions...</p>`;
-
-      try {
-        const headers = { 'Content-Type': 'application/json', 'X-Claim-Token': matchToken };
-        const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/questions`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({})
-        });
-        const data = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(data.detail || 'Unable to load verification questions');
-
-        activeQuestions = data.questions || [];
-        activeChallengeToken = data.challenge_token || null;
-        body.innerHTML = `
-          <form id="verifyForm" class="space-y-4">
-            ${activeQuestions.map((q, i) => `
-              <div>
-                <label for="ans_${i}" class="block text-[12px] font-medium text-[#FAFAFA] mb-1.5">Question ${i + 1}: ${escapeHtml(q)}</label>
-                <input id="ans_${i}" type="text" required placeholder="Enter exact detail known to the owner"
-                  class="w-full h-9 rounded-md border border-[#27272A] bg-[#09090B] px-3 text-[13px] text-[#FAFAFA] placeholder:text-[#94949E] focus:border-[#FAFAFA] focus:outline-none ui-transition" />
-              </div>
-            `).join('')}
-            <div class="pt-2 flex items-center justify-end gap-2.5">
-              <button type="button" onclick="closeModal()" class="px-3.5 h-9 rounded-md border border-[#27272A] text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">Cancel</button>
-              <button type="submit" class="px-4 h-9 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
-                Verify &amp; Issue PIN
-              </button>
-            </div>
-          </form>`;
-
-        document.getElementById('verifyForm').addEventListener('submit', submitVerification);
-      } catch (err) {
-        body.innerHTML = `
-          <div class="space-y-4">
-            <div class="p-3.5 rounded-md bg-red-950/30 border border-red-900/60 text-red-200 text-[13px]">${escapeHtml(err.message)}</div>
-            <div class="flex justify-end">
-              <button type="button" onclick="closeModal()" class="px-3.5 h-9 rounded-md border border-[#27272A] text-[13px] font-medium text-[#FAFAFA]">Close</button>
-            </div>
-          </div>`;
-      }
-    }
-
-    async function submitVerification(e) {
-      e.preventDefault();
-      const answers = activeQuestions.map((_, i) => document.getElementById(`ans_${i}`).value);
-      const body = document.getElementById('modalBody');
-      body.innerHTML = `<p class="text-[13px] text-[#A1A1AA]">Evaluating responses against protected item details...</p>`;
-
-      try {
-        const matchToken = getClaimTokenForMatch(activeMatchId);
-        const headers = { 'Content-Type': 'application/json' };
-        if (matchToken) headers['X-Claim-Token'] = matchToken;
-        const res = await fetch(`/api/matches/${encodeURIComponent(activeMatchId)}/verify`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            claimant_answers: answers,
-            client_id: 'reclaim-web-user',
-            challenge_token: activeChallengeToken
-          })
-        });
-        const data = await parseJsonSafe(res);
-        if (data.trace) renderTrace(data.trace);
-
-        if (res.status === 429) {
-          body.innerHTML = `
-            <div class="space-y-4">
-              <div class="p-3.5 rounded-md bg-red-950/30 border border-red-900/60 text-red-200 text-[13px]">${escapeHtml(data.detail || 'Too many verification attempts. Please try again later.')}</div>
-              <div class="flex justify-end">
-                <button type="button" onclick="closeModal()" class="px-3.5 h-9 rounded-md border border-[#27272A] text-[13px] font-medium text-[#FAFAFA]">Close</button>
-              </div>
-            </div>`;
-          return;
-        }
-
-        if (!res.ok) {
-          throw new Error(data.detail || 'Verification request failed');
-        }
-
-        if (data.verified && data.handoff) {
-          verifiedReceipts[activeMatchId] = data.handoff;
-          body.innerHTML = `
-            <div class="space-y-4">
-              <div class="flex items-center justify-between">
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-emerald-900/60 bg-emerald-950/30 text-emerald-300 text-[12px] font-medium">
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                  Ownership Verified (${data.score}/100)
-                </span>
-                <span class="text-[11px] font-mono text-[#94949E]">Ready for Pickup</span>
-              </div>
-
-              <div class="p-5 rounded-md bg-[#09090B] border border-[#27272A] text-center space-y-2">
-                <p class="text-[11px] uppercase tracking-wider text-[#94949E]">6-Digit Handoff PIN</p>
-                <div class="flex items-center justify-center gap-3">
-                  <p class="font-mono text-3xl font-semibold tracking-[0.2em] text-[#FAFAFA] tabular-nums">${escapeHtml(data.handoff.handoff_pin)}</p>
-                  <button type="button" onclick="copyPin('${escapeHtml(data.handoff.handoff_pin)}', this)"
-                    class="px-2.5 py-1 rounded border border-[#27272A] bg-[#141416] text-[11px] text-[#A1A1AA] hover:text-[#FAFAFA] ui-transition">
-                    Copy
-                  </button>
-                </div>
-                <p class="text-[12px] text-[#A1A1AA] pt-1">${escapeHtml(data.handoff.pickup_desk)}</p>
-              </div>
-
-              <p class="text-[12px] text-[#A1A1AA] leading-relaxed">${escapeHtml(data.handoff.message || data.audit_reason)}</p>
-
-              <div class="flex justify-end pt-1">
-                <button type="button" onclick="closeModal(); refreshAll();"
-                  class="px-4 h-9 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium ui-transition focus-ring">
-                  Done
-                </button>
-              </div>
-            </div>`;
-        } else {
-          body.innerHTML = `
-            <div class="space-y-4">
-              <div class="p-4 rounded-md bg-amber-950/30 border border-amber-900/60 text-amber-200 space-y-1">
-                <p class="text-[13px] font-semibold">Verification Not Confirmed (${data.score}/100)</p>
-                <p class="text-[12px] text-amber-200/80 leading-relaxed">${escapeHtml(data.audit_reason)}</p>
-              </div>
-              <div class="flex items-center justify-end gap-2.5">
-                <button type="button" onclick="closeModal()" class="px-3.5 h-9 rounded-md border border-[#27272A] text-[13px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA]">Close</button>
-                <button type="button" onclick="openVerifyModal('${escapeHtml(activeMatchId)}')" class="px-4 h-9 rounded-md bg-[#FAFAFA] hover:bg-[#E4E4E7] text-[#09090B] text-[13px] font-medium">Try Again</button>
-              </div>
-            </div>`;
-        }
-      } catch (err) {
-        body.innerHTML = `
-          <div class="space-y-4">
-            <div class="p-3.5 rounded-md bg-red-950/30 border border-red-900/60 text-red-200 text-[13px]">${escapeHtml(err.message)}</div>
-            <div class="flex justify-end">
-              <button type="button" onclick="closeModal()" class="px-3.5 h-9 rounded-md border border-[#27272A] text-[13px] font-medium text-[#FAFAFA]">Close</button>
-            </div>
-          </div>`;
-      }
-    }
-
-    function closeModal() {
-      document.getElementById('verifyModal').classList.add('hidden');
-    }
-
-    // Pipeline Demo & Reset Controls (in System Activity view)
-    async function runLiveDemo() {
-      const btn = document.getElementById('demoBtn');
-      const txt = document.getElementById('demoBtnText');
-      const statusEl = document.getElementById('statStatus');
-      btn.disabled = true;
-      txt.textContent = 'Running Pipeline...';
-      statusEl.textContent = 'Executing';
-
-      try {
-        const adminToken = (document.getElementById('adminTokenInput')?.value || '').trim();
-        const headers = adminToken ? { 'X-Admin-Token': adminToken } : {};
-        const res = await fetch('/api/demo/run', { method: 'POST', headers });
-        const data = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(data.detail || 'Sample pipeline returned an error');
-        if (data.claim_token && data.item?.id) saveClaimToken(data.item.id, data.claim_token);
-        if (data.trace) renderTrace(data.trace);
-        statusEl.textContent = 'Completed';
-        showBanner('Sample pipeline completed.', 'success');
-      } catch (err) {
-        statusEl.textContent = 'Error';
-        showBanner(err.message || 'Unable to execute sample pipeline.', 'error');
-      } finally {
-        btn.disabled = false;
-        txt.textContent = 'Run Sample Pipeline';
-        await refreshAll();
-      }
-    }
-
-    async function resetDemoData() {
-      const btn = document.getElementById('resetBtn');
-      btn.disabled = true;
-      try {
-        const adminToken = (document.getElementById('adminTokenInput')?.value || '').trim();
-        const headers = adminToken ? { 'X-Admin-Token': adminToken } : {};
-        const res = await fetch('/api/demo/reset', { method: 'POST', headers });
-        const data = await parseJsonSafe(res);
-        if (!res.ok) throw new Error(data.detail || 'Failed to reset baseline data');
-        Object.keys(verifiedReceipts).forEach(k => delete verifiedReceipts[k]);
-        document.getElementById('tracePanel').innerHTML = '<div class="p-5 text-[#94949E]">Baseline data restored.</div>';
-        document.getElementById('statLatency').textContent = 'Idle';
-        document.getElementById('statStatus').textContent = 'Ready';
-        showBanner('Baseline records restored.', 'neutral');
-        await refreshAll();
-      } catch (err) {
-        showBanner(err.message, 'error');
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    async function refreshAll() {
-      const icon = document.getElementById('refreshIcon');
-      if (icon) icon.classList.add('animate-spin');
-      try {
-        await Promise.all([loadItems(currentItemFilter), loadMatches(), loadAuditLogs(), loadNotifications()]);
-        if (currentItemFilter) {
-          // Ensure total stats remain populated
-          await loadItems('');
-        }
-      } catch (err) {
-        showBanner(err.message || 'Failed to refresh data.', 'error');
-      } finally {
-        if (icon) icon.classList.remove('animate-spin');
-      }
-    }
-
-    // Keyboard Escape closes open modals and popovers
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        closeModal();
-        closeItemModal();
-        toggleMobileSidebar(false);
-        const pop = document.getElementById('notifPopover');
-        const btn = document.getElementById('notifBtn');
-        if (pop && !pop.classList.contains('hidden')) {
-          pop.classList.add('hidden');
-          if (btn) btn.setAttribute('aria-expanded', 'false');
-        }
-      }
-    });
-
-    // Click outside modal content closes modals
-    document.getElementById('verifyModal').addEventListener('click', (e) => {
-      if (e.target.id === 'verifyModal') closeModal();
-    });
-    document.getElementById('itemModal').addEventListener('click', (e) => {
-      if (e.target.id === 'itemModal') closeItemModal();
-    });
-
-    // Initial Load
-    switchView('overview');
-    Promise.all([loadItems(''), loadMatches(), loadAuditLogs(), loadNotifications()]).catch(err => {
-      showBanner(err.message || 'Unable to connect to backend.', 'error');
-    });
-  </script>
+  <script src="/static/js/a11y.js" defer></script>
+  <script src="/static/js/api.js" defer></script>
+  <script src="/static/js/ui.js" defer></script>
+  <script src="/static/js/desk.js" defer></script>
+  <script src="/static/js/app.js" defer></script>
 </body>
 </html>
