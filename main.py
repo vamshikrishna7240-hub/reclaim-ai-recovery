@@ -4,6 +4,7 @@ reclaim. (Lost & Found Detective) - FastAPI Application
 
 import os
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Optional
@@ -42,6 +43,7 @@ from db.database import (
     mark_notification_read,
     record_manual_review_decision,
     redeem_match_pin_atomic,
+    reset_all_tables,
     seed_demo_data,
     serialize_public_item,
     consume_verification_challenge_atomic,
@@ -49,15 +51,36 @@ from db.database import (
 from agents.orchestrator import OrchestratorAgent
 
 
-rate_limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=600)
-question_rate_limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=600)
-report_rate_limiter = SlidingWindowRateLimiter(max_attempts=10, window_seconds=600)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+
+rate_limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=600, namespace="verify")
+question_rate_limiter = SlidingWindowRateLimiter(max_attempts=5, window_seconds=600, namespace="questions")
+report_rate_limiter = SlidingWindowRateLimiter(max_attempts=10, window_seconds=600, namespace="report")
+
+_db_init_lock = threading.Lock()
+_initialized_conn_fn = None
+
+
+def _ensure_db_ready() -> None:
+    """Thread-safe lazy DB initialization for serverless cold starts."""
+    global _initialized_conn_fn
+    if _initialized_conn_fn is db.get_connection:
+        return
+    with _db_init_lock:
+        if _initialized_conn_fn is db.get_connection:
+            return
+        init_db()
+        seed_demo_data()
+        _initialized_conn_fn = db.get_connection
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Add security headers to all responses."""
+    """Ensure DB readiness on API requests and add security headers to all responses."""
 
     async def dispatch(self, request: Request, call_next):
+        if request.url.path.startswith("/api/"):
+            _ensure_db_ready()
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -68,8 +91,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan - initialize database on startup."""
-    init_db()
-    seed_demo_data()
+    _ensure_db_ready()
     yield
 
 
@@ -89,7 +111,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
@@ -181,13 +203,17 @@ def _require_claim_token_for_match(
 @app.get("/")
 async def serve_homepage():
     """Serve the main HTML page."""
-    return FileResponse("static/index.html")
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
-    return {"status": "healthy", "service": "lost-found-detective"}
+    return {
+        "status": "healthy",
+        "service": "lost-found-detective",
+        "database": "postgresql" if db.is_postgres_url() else "sqlite",
+    }
 
 
 @app.get("/api/items")
@@ -862,17 +888,9 @@ async def reset_demo(
     _require_admin_token(x_admin_token, authorization)
 
     init_db()
-    conn = db.get_connection()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM notifications")
-    cursor.execute("DELETE FROM verification_challenges")
-    cursor.execute("DELETE FROM audit_logs")
-    cursor.execute("DELETE FROM matches")
-    cursor.execute("DELETE FROM items")
-    conn.commit()
-    conn.close()
-    rate_limiter.attempts.clear()
-    question_rate_limiter.attempts.clear()
-    report_rate_limiter.attempts.clear()
+    reset_all_tables()
+    rate_limiter.clear()
+    question_rate_limiter.clear()
+    report_rate_limiter.clear()
     seed_demo_data()
     return {"status": "reset", "message": "Demo state reset to 4 baseline campus cases."}

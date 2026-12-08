@@ -7,9 +7,9 @@ from pydantic import BaseModel
 
 from core.config import PIN_TTL_HOURS
 from core.gemini_client import GeminiService
-from db import database as db
 from db.database import (
     create_notification,
+    set_item_handoff_pin,
     set_match_recovery_details,
     update_item_status,
     update_match_status,
@@ -52,16 +52,7 @@ class RecoveryAgent:
         update_match_status(match_id, "VERIFIED")
         set_match_recovery_details(match_id, recovery_token, pin_expires_at)
         update_item_status(lost_item["id"], "RECOVERED")
-        update_item_status(found_item["id"], "RECOVERED")
-
-        conn = db.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            "UPDATE items SET handoff_pin = ?, status = 'RECOVERED' WHERE id = ?",
-            (handoff_pin, found_item["id"]),
-        )
-        conn.commit()
-        conn.close()
+        set_item_handoff_pin(found_item["id"], handoff_pin)
 
         pickup_desk = "Main Campus Security & Lost-Found Desk (Block A)"
 

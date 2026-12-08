@@ -272,19 +272,21 @@ def filter_genuinely_private_facts(
 
 class SlidingWindowRateLimiter:
     """
-    In-memory rate limiter tracking attempts per client_id:scope_id
-    with max attempts allowed within a sliding window.
+    Database-backed sliding-window rate limiter tracking attempts per
+    namespace:client_id:item_id, with automatic in-memory fallback when DB
+    tables have not been initialized yet.
     """
 
-    def __init__(self, max_attempts: int = 3, window_seconds: int = 600):
+    def __init__(self, max_attempts: int = 3, window_seconds: int = 600, namespace: str = "default"):
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
+        self.namespace = namespace
         self.attempts: Dict[str, List[float]] = {}
 
     def _get_key(self, client_id: str, item_id: str) -> str:
-        return f"{client_id}:{item_id}"
+        return f"{self.namespace}:{client_id}:{item_id}"
 
-    def _clean_and_get(self, key: str, now: float) -> List[float]:
+    def _clean_and_get_memory(self, key: str, now: float) -> List[float]:
         cutoff = now - self.window_seconds
         timestamps = [t for t in self.attempts.get(key, []) if t > cutoff]
         if timestamps:
@@ -293,18 +295,37 @@ class SlidingWindowRateLimiter:
             del self.attempts[key]
         return timestamps
 
+    def _db_op(self, client_id: str, item_id: str, record: bool) -> Optional[tuple[bool, int]]:
+        try:
+            from db.database import check_and_record_rate_limit
+
+            key = self._get_key(client_id, item_id)
+            return check_and_record_rate_limit(
+                scope_key=key,
+                max_attempts=self.max_attempts,
+                window_seconds=self.window_seconds,
+                record=record,
+            )
+        except Exception:
+            return None
+
     def is_allowed(self, client_id: str, item_id: str) -> bool:
         """Return True if an attempt is allowed under rate limits."""
+        db_res = self._db_op(client_id, item_id, record=False)
+        if db_res is not None:
+            return db_res[0]
         key = self._get_key(client_id, item_id)
-        now = time.time()
-        timestamps = self._clean_and_get(key, now)
+        timestamps = self._clean_and_get_memory(key, time.time())
         return len(timestamps) < self.max_attempts
 
     def record_attempt(self, client_id: str, item_id: str) -> bool:
         """Record an attempt. Returns True if attempt was allowed & recorded, False otherwise."""
+        db_res = self._db_op(client_id, item_id, record=True)
+        if db_res is not None:
+            return db_res[0]
         key = self._get_key(client_id, item_id)
         now = time.time()
-        timestamps = self._clean_and_get(key, now)
+        timestamps = self._clean_and_get_memory(key, now)
         if len(timestamps) >= self.max_attempts:
             return False
         timestamps.append(now)
@@ -317,7 +338,19 @@ class SlidingWindowRateLimiter:
 
     def get_remaining_attempts(self, client_id: str, item_id: str) -> int:
         """Returns the number of remaining attempts in the current window."""
+        db_res = self._db_op(client_id, item_id, record=False)
+        if db_res is not None:
+            return db_res[1]
         key = self._get_key(client_id, item_id)
-        now = time.time()
-        timestamps = self._clean_and_get(key, now)
+        timestamps = self._clean_and_get_memory(key, time.time())
         return max(0, self.max_attempts - len(timestamps))
+
+    def clear(self) -> None:
+        """Reset all tracked rate-limit counters for this limiter namespace."""
+        self.attempts.clear()
+        try:
+            from db.database import clear_rate_limits
+
+            clear_rate_limits(f"{self.namespace}:")
+        except Exception:
+            pass

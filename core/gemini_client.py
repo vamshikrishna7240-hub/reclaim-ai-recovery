@@ -181,21 +181,19 @@ class GeminiService:
     @staticmethod
     def cosine_similarity(vec_a: List[float], vec_b: List[float]) -> float:
         """
-        Calculate cosine similarity between two vectors using numpy.
+        Calculate cosine similarity between two vectors using pure-Python math.
         Safely handles empty, zero, or mismatched-dimension vectors by returning 0.0.
         """
-        import numpy as np
+        import math
 
         if not vec_a or not vec_b or len(vec_a) != len(vec_b):
             return 0.0
 
-        arr_a = np.array(vec_a, dtype=np.float64)
-        arr_b = np.array(vec_b, dtype=np.float64)
+        dot = math.fsum(float(a) * float(b) for a, b in zip(vec_a, vec_b))
+        norm_a = math.sqrt(math.fsum(float(a) * float(a) for a in vec_a))
+        norm_b = math.sqrt(math.fsum(float(b) * float(b) for b in vec_b))
 
-        norm_a = np.linalg.norm(arr_a)
-        norm_b = np.linalg.norm(arr_b)
-
-        if norm_a == 0 or norm_b == 0:
+        if norm_a == 0.0 or norm_b == 0.0:
             return 0.0
 
-        return float(np.dot(arr_a, arr_b) / (norm_a * norm_b))
+        return float(dot / (norm_a * norm_b))

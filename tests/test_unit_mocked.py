@@ -23,6 +23,7 @@ from core.gemini_client import GeminiService
 from core.security import (
     filter_genuinely_private_facts,
     redact_private_clues,
+    SlidingWindowRateLimiter,
     validate_image_upload,
     wrap_untrusted_text,
 )
@@ -799,3 +800,109 @@ def test_concurrent_pin_redemption_and_competing_claims_prevented(mocked_client)
         codes = sorted(list(pool.map(lambda _: attempt_redeem(), range(2))))
 
     assert codes == [200, 409]
+
+
+def test_pure_python_cosine_similarity():
+    assert GeminiService.cosine_similarity([1.0, 0.0], [0.0, 1.0]) == pytest.approx(0.0)
+    assert GeminiService.cosine_similarity([1.0, 2.0, 3.0], [1.0, 2.0, 3.0]) == pytest.approx(1.0)
+    assert GeminiService.cosine_similarity([1.0, -1.0], [-1.0, 1.0]) == pytest.approx(-1.0)
+    assert GeminiService.cosine_similarity([], []) == 0.0
+    assert GeminiService.cosine_similarity([0.0, 0.0], [1.0, 2.0]) == 0.0
+    assert GeminiService.cosine_similarity([1.0, 2.0], [1.0]) == 0.0
+
+
+def test_persistent_db_rate_limiter_survives_cold_starts():
+    limiter_cold_1 = SlidingWindowRateLimiter(max_attempts=2, window_seconds=600, namespace="serverless_rl")
+    limiter_cold_1.clear()
+    assert limiter_cold_1.is_allowed("10.0.0.1", "scope-a") is True
+    assert limiter_cold_1.record_attempt("10.0.0.1", "scope-a") is True
+    assert limiter_cold_1.get_remaining_attempts("10.0.0.1", "scope-a") == 1
+    assert limiter_cold_1.record_attempt("10.0.0.1", "scope-a") is True
+    assert limiter_cold_1.get_remaining_attempts("10.0.0.1", "scope-a") == 0
+
+    # Simulate a brand-new serverless function instance with empty local memory
+    limiter_cold_2 = SlidingWindowRateLimiter(max_attempts=2, window_seconds=600, namespace="serverless_rl")
+    assert limiter_cold_2.attempts == {}
+    assert limiter_cold_2.is_allowed("10.0.0.1", "scope-a") is False
+    assert limiter_cold_2.record_attempt("10.0.0.1", "scope-a") is False
+    limiter_cold_2.clear()
+    assert limiter_cold_2.is_allowed("10.0.0.1", "scope-a") is True
+
+
+def test_postgresql_sql_translation_and_row_locking_paths(monkeypatch):
+    assert db.is_postgres_url("postgresql://user:pass@ep-host.neon.tech/neondb?sslmode=require") is True
+    assert db.is_postgres_url("postgres://user:pass@localhost:5432/app") is True
+    assert db.is_postgres_url("") is False
+    assert db._adapt_sql("SELECT * FROM items WHERE id = ? AND status = ?", True) == (
+        "SELECT * FROM items WHERE id = %s AND status = %s"
+    )
+
+    executed_sql: list[str] = []
+
+    class FakePgCursor:
+        def __init__(self, row_queue):
+            self._row_queue = row_queue
+            self._current = None
+            self.rowcount = 1
+
+        def execute(self, sql, params=()):
+            executed_sql.append(sql)
+            if self._row_queue:
+                self._current = self._row_queue.pop(0)
+            else:
+                self._current = None
+
+        def fetchone(self):
+            return self._current
+
+        def fetchall(self):
+            return []
+
+    class FakePgConnection:
+        def __init__(self, row_queue):
+            self._row_queue = row_queue
+            self.committed = False
+            self.rolled_back = False
+
+        def cursor(self):
+            return FakePgCursor(self._row_queue)
+
+        def commit(self):
+            self.committed = True
+
+        def rollback(self):
+            self.rolled_back = True
+
+        def close(self):
+            pass
+
+    # Verify Postgres init_db DDL & advisory lock
+    pg_conn = FakePgConnection([])
+    monkeypatch.setattr(db, "get_connection", lambda: pg_conn)
+    db.init_db()
+    assert pg_conn.committed is True
+    assert any("pg_advisory_xact_lock" in s for s in executed_sql)
+    assert any("SERIAL PRIMARY KEY" in s for s in executed_sql)
+    assert any("ADD COLUMN IF NOT EXISTS confidential_evidence" in s for s in executed_sql)
+
+    # Verify Postgres FOR UPDATE row-locking path in redeem_match_pin_atomic
+    executed_sql.clear()
+    pg_redeem_conn = FakePgConnection([{"lost_item_id": "lost-1", "found_item_id": "found-1"}])
+    monkeypatch.setattr(db, "get_connection", lambda: pg_redeem_conn)
+    redeemed_at = db.redeem_match_pin_atomic("match-1", "staff-1")
+    assert redeemed_at is not None
+    assert pg_redeem_conn.committed is True
+    assert any("WHERE id = %s FOR UPDATE" in s for s in executed_sql)
+    assert any("ORDER BY id FOR UPDATE" in s for s in executed_sql)
+
+
+def test_vercel_asgi_entrypoint_serves_ui_and_health(mocked_client):
+    import api.index as vercel_entry
+
+    assert vercel_entry.app is app
+    health = mocked_client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["status"] == "healthy"
+    home = mocked_client.get("/")
+    assert home.status_code == 200
+    assert "reclaim." in home.text

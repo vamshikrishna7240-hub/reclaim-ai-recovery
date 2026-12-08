@@ -10,11 +10,11 @@ from pydantic import BaseModel
 
 from core.gemini_client import GeminiService
 from core.security import redact_private_clues, wrap_untrusted_text
-from db import database as db
 from db.database import (
     create_notification,
     find_existing_match,
     insert_match,
+    list_open_item_rows,
     list_open_items,
 )
 
@@ -129,14 +129,7 @@ class DetectiveMatcherAgent:
         start_time = time.time()
 
         opposite_type = "FOUND" if target_item["report_type"] == "LOST" else "LOST"
-        conn = db.get_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT * FROM items WHERE status = 'OPEN' AND report_type = ?",
-            (opposite_type,),
-        )
-        candidate_rows = cursor.fetchall()
-        conn.close()
+        candidate_rows = list_open_item_rows(opposite_type)
 
         if not candidate_rows:
             return {"matches": [], "latency_ms": int((time.time() - start_time) * 1000)}

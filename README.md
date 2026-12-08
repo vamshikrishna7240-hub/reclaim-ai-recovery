@@ -2,7 +2,7 @@
 
 *Lost doesn't mean gone.*
 
-**reclaim.** is a multi-agent Lost & Found intake, matching, ownership verification, and recovery handoff application built with FastAPI, SQLite, and the Google Gemini API (`google-genai`).
+**reclaim.** is a multi-agent Lost & Found intake, matching, ownership verification, and recovery handoff application built with FastAPI, PostgreSQL (Neon) with SQLite local fallback, and the Google Gemini API (`google-genai`).
 
 ## Architecture
 
@@ -20,7 +20,7 @@ FastAPI API Layer (main.py)
         └── 4. RecoveryAgent         ──► Expiring single-use 6-digit handoff PIN + scoped notifications + staff redemption
         │
         ▼
-SQLite Persistence (db/database.py)
+PostgreSQL (Neon via DATABASE_URL) / Local SQLite Fallback (db/database.py)
 ```
 
 ### Agent Responsibilities
@@ -33,11 +33,12 @@ SQLite Persistence (db/database.py)
 | `VerificationAgent` | `agents/verifier_agent.py` | Generates 3 ownership questions strictly from private finder clues (flagging `MANUAL_REVIEW_REQUIRED` if private evidence is insufficient) and grades answers without leaking secrets. |
 | `RecoveryAgent` | `agents/recovery_agent.py` | Issues a 24-hour expiring, single-use 6-digit handoff PIN and `recovery_token`, updates item/match statuses, and sends scoped in-app recovery notifications. |
 
-## Google Services Used
+## Google Services & Cloud Stack
 
 - **Google Gemini (`gemini-3.5-flash-lite`)** via `google-genai`: Multimodal structured JSON extraction, cross-item visual/attribute matching, ownership challenge generation, and semantic answer grading.
 - **Google Gemini Embeddings (`gemini-embedding-001`)**: Semantic vector embeddings with in-memory LRU caching (`core/gemini_client.py`) and cosine similarity scoring.
-- **Google Cloud Run**: Containerized ASGI hosting (`Dockerfile`, single Uvicorn worker listening on `$PORT`).
+- **Vercel Python Serverless (`api/index.py` + `vercel.json`)**: Production ASGI hosting on Vercel.
+- **Neon Serverless PostgreSQL (`DATABASE_URL`)**: Persistent database storage with row-level `FOR UPDATE` locking and advisory-locked sliding-window rate limits.
 
 ## Security Controls
 
@@ -56,7 +57,8 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 cp .env.example .env
-# Edit .env and set GEMINI_API_KEY, STAFF_AUTH_TOKEN, and DEMO_ADMIN_TOKEN
+# Edit .env and set GEMINI_API_KEY, STAFF_AUTH_TOKEN, DEMO_ADMIN_TOKEN,
+# and optionally DATABASE_URL for Neon PostgreSQL (omit DATABASE_URL for local SQLite)
 
 uvicorn main:app --host 0.0.0.0 --port 8080 --reload
 ```
@@ -77,20 +79,16 @@ pytest tests/test_unit_mocked.py -v
 pytest tests/test_suite.py -v
 ```
 
-## Cloud Run Deployment & SQLite Persistence Note
+## Vercel + Neon PostgreSQL Deployment
 
-> **Important SQLite Limitation on Cloud Run**: This application stores data in a local SQLite file (`lost_found.db`) inside the container's writable in-memory filesystem. On Cloud Run, container storage is **ephemeral** (data resets on cold starts, revisions, or scale-to-zero) and requires **single-instance / single-worker (`--max-instances=1 --workers 1`)** operation to avoid SQLite write contention. For durable multi-instance production persistence, migrate `db/database.py` to Cloud SQL (PostgreSQL) or Firestore.
+Configure the following environment variables in Vercel Project Settings (Production & Preview):
+
+- `GEMINI_API_KEY`: Google Gemini API key
+- `DATABASE_URL`: Neon PostgreSQL connection string (`postgresql://...?sslmode=require`)
+- `STAFF_AUTH_TOKEN`: Secret token required by the Security Desk staff endpoints
+- `DEMO_ADMIN_TOKEN`: Secret token protecting `/api/demo/run` and `/api/demo/reset`
 
 ```bash
-# 1. Authenticate and configure project
-gcloud auth login
-gcloud config set project YOUR_GCP_PROJECT_ID
-
-# 2. Deploy from source to Cloud Run (single instance for SQLite consistency)
-gcloud run deploy reclaim \
-  --source . \
-  --region us-central1 \
-  --allow-unauthenticated \
-  --max-instances 1 \
-  --set-env-vars "GEMINI_API_KEY=YOUR_GEMINI_KEY,STAFF_AUTH_TOKEN=YOUR_STAFF_TOKEN,DEMO_ADMIN_TOKEN=YOUR_ADMIN_TOKEN"
+# Deploy to Vercel production
+npx vercel --prod
 ```

@@ -13,8 +13,9 @@ except ImportError:
                     k, v = line.split("=", 1)
                     os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
-# API Key & Service Auth Tokens
+# API Key, Database & Service Auth Tokens
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
+DATABASE_URL: str = os.getenv("DATABASE_URL", "").strip()
 STAFF_AUTH_TOKEN: str = os.getenv("STAFF_AUTH_TOKEN", "").strip()
 DEMO_ADMIN_TOKEN: str = os.getenv("DEMO_ADMIN_TOKEN", "").strip()
 

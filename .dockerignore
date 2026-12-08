@@ -8,5 +8,6 @@ __pycache__/
 .gitignore
 .pytest_cache/
 .DS_Store
+.vercel/
 tests/
 *.md
