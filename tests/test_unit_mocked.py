@@ -708,14 +708,14 @@ def test_staff_desk_auth_manual_review_notifications_and_5_agent_logs(mocked_cli
 
     # Sanitized 5-agent audit history includes status & detail for all 5 agents
     logs = mocked_client.get("/api/audit-logs").json()
-    assert {l["agent_name"] for l in logs} >= {
+    assert {entry["agent_name"] for entry in logs} >= {
         "OrchestratorAgent",
         "IntakeAgent",
         "DetectiveMatcherAgent",
         "VerificationAgent",
         "RecoveryAgent",
     }
-    assert all("status" in l and "detail" in l for l in logs)
+    assert all("status" in entry and "detail" in entry for entry in logs)
     assert pin not in str(logs)
 
 
@@ -1137,3 +1137,142 @@ def test_frontend_static_assets_and_accessibility_structure(mocked_client):
         res = mocked_client.get(js_path)
         assert res.status_code == 200, f"Missing static asset {js_path}: {res.status_code}"
         assert js_path in html
+
+
+def test_security_headers_cors_and_rate_limit_spoofing_protection(mocked_client, monkeypatch):
+    home = mocked_client.get("/", headers={"Origin": "https://reclaim-lost-found.vercel.app"})
+    assert home.status_code == 200
+    assert "content-security-policy" in home.headers
+    assert "permissions-policy" in home.headers
+    assert "cross-origin-opener-policy" in home.headers
+    assert home.headers.get("access-control-allow-origin") == "https://reclaim-lost-found.vercel.app"
+    assert home.headers.get("access-control-allow-credentials") is None
+
+    disallowed = mocked_client.get("/api/items", headers={"Origin": "https://evil.example"})
+    assert disallowed.headers.get("access-control-allow-origin") is None
+
+    # Client-id & leftmost X-Forwarded-For spoofing must NOT bypass verification limit
+    mocked_client.post("/api/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+    match = mocked_client.get("/api/matches").json()[0]
+    match_id = match["id"]
+    lost_token = db.get_item_by_id(match["lost_item_id"])["claim_token"]
+
+    async def mock_gen(self, prompt, response_schema, **kwargs):
+        if response_schema is ChallengeQuestions:
+            return ChallengeQuestions(questions=["What sticker inside lid?", "What cable inside pouch?", "Where scuff?"])
+        if response_schema is PerQuestionVerification:
+            return PerQuestionVerification(
+                verdicts=[QuestionVerdict(question_index=i, matched=False, rationale="No") for i in (1, 2, 3)]
+            )
+        raise AssertionError(response_schema)
+
+    monkeypatch.setattr(GeminiService, "generate_structured", mock_gen)
+
+    for attempt in range(3):
+        q = mocked_client.post(f"/api/matches/{match_id}/questions", headers={"X-Claim-Token": lost_token})
+        ctok = q.json()["challenge_token"]
+        v = mocked_client.post(
+            f"/api/matches/{match_id}/verify",
+            headers={
+                "X-Claim-Token": lost_token,
+                "X-Forwarded-For": f"203.0.113.{attempt + 10}, 198.51.100.5",
+            },
+            json={
+                "claimant_answers": ["wrong", "wrong", "wrong"],
+                "client_id": f"spoofed-client-{attempt}",
+                "challenge_token": ctok,
+            },
+        )
+        assert v.status_code == 200
+
+    q4 = mocked_client.post(f"/api/matches/{match_id}/questions", headers={"X-Claim-Token": lost_token})
+    ctok4 = q4.json()["challenge_token"]
+    blocked = mocked_client.post(
+        f"/api/matches/{match_id}/verify",
+        headers={"X-Claim-Token": lost_token, "X-Forwarded-For": "203.0.113.99, 198.51.100.5"},
+        json={"claimant_answers": ["wrong", "wrong", "wrong"], "client_id": "spoofed-4", "challenge_token": ctok4},
+    )
+    assert blocked.status_code == 429
+
+    # Persistent rate limiter must fail closed on DB storage outage
+    limiter = SlidingWindowRateLimiter(max_attempts=3, window_seconds=600, namespace="fail_closed_test", fail_closed=True)
+    monkeypatch.setattr("db.database.check_and_record_rate_limit", lambda **kw: (_ for _ in ()).throw(OSError("db down")))
+    assert limiter.is_allowed("1.2.3.4", "m1") is False
+    assert limiter.record_attempt("1.2.3.4", "m1") is False
+
+
+def test_five_attempt_lockout_recovery_matrix_and_notifications_isolation(mocked_client, monkeypatch):
+    mocked_client.post("/api/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+    match = mocked_client.get("/api/matches").json()[0]
+    match_id = match["id"]
+    lost_token = db.get_item_by_id(match["lost_item_id"])["claim_token"]
+    other_token = "unrelated-claim-token"
+
+    # Recovery authorization & status matrix on unverified match
+    assert mocked_client.get(f"/api/matches/{match_id}/recovery").status_code == 401
+    assert mocked_client.get(f"/api/matches/{match_id}/recovery", headers={"X-Claim-Token": other_token}).status_code == 403
+    assert mocked_client.get("/api/matches/missing-id/recovery", headers={"X-Claim-Token": lost_token}).status_code == 404
+    assert mocked_client.get(f"/api/matches/{match_id}/recovery", headers={"X-Claim-Token": lost_token}).status_code == 409
+
+    # Redeem validation & status matrix
+    assert mocked_client.post(
+        f"/api/matches/{match_id}/redeem",
+        headers={"X-Staff-Token": STAFF_TOKEN},
+        json={"pin": ""},
+    ).status_code == 400
+    assert mocked_client.post(
+        f"/api/matches/{match_id}/redeem",
+        headers={"X-Staff-Token": STAFF_TOKEN},
+        json={"pin": "123456"},
+    ).status_code == 409
+
+    # Cross-user notifications isolation
+    assert mocked_client.get("/api/notifications").status_code == 401
+    nid = db.create_notification("owner@campus.edu", match["lost_item_id"], match_id, "Match", "Matched")
+    assert mocked_client.post(
+        f"/api/notifications/{nid}/read",
+        headers={"X-Claim-Token": other_token},
+    ).status_code == 404
+    assert mocked_client.post(
+        f"/api/notifications/{nid}/read",
+        headers={"X-Claim-Token": lost_token},
+    ).status_code == 200
+
+    # Cumulative 5-attempt lockout triggers permanent lock on match
+    for _ in range(4):
+        _, locked = db.increment_match_failed_attempts(match_id)
+        assert locked is False
+    _, locked = db.increment_match_failed_attempts(match_id)
+    assert locked is True
+    assert mocked_client.post(f"/api/matches/{match_id}/questions", headers={"X-Claim-Token": lost_token}).status_code == 429
+
+
+def test_oversized_upload_and_gemini_upstream_error_handling(mocked_client, monkeypatch):
+    mocked_client.post("/api/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+    oversized = b"x" * (4 * 1024 * 1024 + 128)
+    big_res = mocked_client.post(
+        "/api/reports",
+        data={"report_type": "LOST", "description": "Valid lost item description", "location_zone": "Cafeteria", "contact_email": "u@campus.edu"},
+        files={"image": ("big.png", oversized, "image/png")},
+    )
+    assert big_res.status_code == 400
+
+    async def raise_rate_limit(self, *args, **kwargs):
+        raise GeminiRateLimitError("Rate limit hit")
+
+    monkeypatch.setattr(GeminiService, "generate_structured", raise_rate_limit)
+    rl_res = mocked_client.post(
+        "/api/reports",
+        data={"report_type": "LOST", "description": "Valid lost item description", "location_zone": "Cafeteria", "contact_email": "u@campus.edu"},
+    )
+    assert rl_res.status_code == 429
+
+    async def raise_service_err(self, *args, **kwargs):
+        raise GeminiServiceError("Upstream unavailable")
+
+    monkeypatch.setattr(GeminiService, "generate_structured", raise_service_err)
+    svc_res = mocked_client.post(
+        "/api/reports",
+        data={"report_type": "LOST", "description": "Valid lost item description", "location_zone": "Cafeteria", "contact_email": "u@campus.edu"},
+    )
+    assert svc_res.status_code == 502

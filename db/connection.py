@@ -45,6 +45,12 @@ def exec_sql(cursor: Any, sql: str, params: Any = (), is_pg: bool = False) -> An
     return cursor.execute(adapt_sql(sql, is_pg), params)
 
 
+def _is_rollback_ignorable(exc: Exception) -> bool:
+    if isinstance(exc, (sqlite3.Error, OSError)):
+        return True
+    return (type(exc).__module__ or "").startswith("psycopg")
+
+
 def _rollback_safe(conn: Any, is_pg: bool) -> None:
     """Attempt rollback during error recovery without masking the primary failure."""
     try:
@@ -52,10 +58,10 @@ def _rollback_safe(conn: Any, is_pg: bool) -> None:
             conn.rollback()
         else:
             conn.execute("ROLLBACK")
-    except sqlite3.Error as exc:
-        logger.debug("SQLite rollback ignored after failure: %s", type(exc).__name__)
-    except OSError as exc:
-        logger.debug("Connection rollback ignored after failure: %s", type(exc).__name__)
+    except Exception as exc:
+        if not _is_rollback_ignorable(exc):
+            raise
+        logger.debug("Rollback ignored after failure: %s", type(exc).__name__)
 
 
 def _commit_conn(conn: Any, is_pg: bool) -> None:
@@ -125,10 +131,7 @@ def db_session(
         completed = True
     finally:
         if commit and not completed:
-            try:
-                conn.rollback()
-            except sqlite3.Error:
-                pass
+            _rollback_safe(conn, is_pg)
         conn.close()
 
 

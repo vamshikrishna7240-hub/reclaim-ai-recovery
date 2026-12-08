@@ -8,6 +8,7 @@ from typing import List, Optional, Tuple
 import google.genai as genai
 from google.genai import errors as genai_errors
 from google.genai import types
+import httpx
 from pydantic import BaseModel, ValidationError
 
 from core.config import GEMINI_API_KEY, EMBEDDING_MODEL, GEMINI_MODEL
@@ -134,7 +135,7 @@ class GeminiService:
                     await asyncio.sleep(1.5 * (attempt + 1))
                     continue
                 raise GeminiServiceError(f"Gemini generation failed ({code}): {e.message}") from e
-            except (OSError, TimeoutError, ValueError, TypeError, RuntimeError) as e:
+            except (httpx.HTTPError, OSError, TimeoutError, ValueError, TypeError, RuntimeError) as e:
                 raise GeminiServiceError(f"Gemini generation request error: {e}") from e
 
         if response is None and last_err is not None:
@@ -171,7 +172,7 @@ class GeminiService:
                     "AI embedding service is temporarily rate-limited. Please try again shortly."
                 ) from e
             raise GeminiServiceError(f"Gemini embedding failed ({code}): {e.message}") from e
-        except (OSError, TimeoutError, ValueError, TypeError, RuntimeError) as e:
+        except (httpx.HTTPError, OSError, TimeoutError, ValueError, TypeError, RuntimeError) as e:
             raise GeminiServiceError(f"Gemini embedding request error: {e}") from e
 
         embeddings = getattr(response, "embeddings", None)

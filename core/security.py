@@ -328,14 +328,22 @@ def filter_genuinely_private_facts(
 class SlidingWindowRateLimiter:
     """
     Database-backed sliding-window rate limiter tracking attempts per
-    namespace:client_id:item_id, with automatic in-memory fallback when DB
-    tables have not been initialized yet.
+    namespace:client_id:item_id. Uses in-memory tracking only when the local
+    rate_limits table does not exist yet in standalone tests; storage failures
+    on security-critical limiters fail closed when fail_closed=True.
     """
 
-    def __init__(self, max_attempts: int = 3, window_seconds: int = 600, namespace: str = "default"):
+    def __init__(
+        self,
+        max_attempts: int = 3,
+        window_seconds: int = 600,
+        namespace: str = "default",
+        fail_closed: bool = True,
+    ):
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
         self.namespace = namespace
+        self.fail_closed = fail_closed
         self.attempts: Dict[str, List[float]] = {}
 
     def _get_key(self, client_id: str, item_id: str) -> str:
@@ -350,6 +358,14 @@ class SlidingWindowRateLimiter:
             del self.attempts[key]
         return timestamps
 
+    @staticmethod
+    def _is_db_driver_error(exc: Exception) -> bool:
+        """Identify SQLite or psycopg database driver exceptions cleanly."""
+        if isinstance(exc, (sqlite3.Error, OSError)):
+            return True
+        mod = type(exc).__module__ or ""
+        return mod.startswith("psycopg")
+
     def _db_op(self, client_id: str, item_id: str, record: bool) -> Optional[tuple[bool, int]]:
         try:
             from db.database import check_and_record_rate_limit
@@ -361,8 +377,15 @@ class SlidingWindowRateLimiter:
                 window_seconds=self.window_seconds,
                 record=record,
             )
-        except (sqlite3.Error, ImportError, OSError, RuntimeError, ValueError) as exc:
-            logger.warning("Persistent rate limiter fell back to memory (%s)", type(exc).__name__)
+        except Exception as exc:
+            if not self._is_db_driver_error(exc):
+                raise
+            if isinstance(exc, sqlite3.OperationalError) and "no such table" in str(exc).lower():
+                logger.debug("Rate limiter table uninitialized in test context; using local window")
+                return None
+            logger.warning("Rate limiter storage error (%s); fail_closed=%s", type(exc).__name__, self.fail_closed)
+            if self.fail_closed:
+                return False, 0
             return None
 
     def is_allowed(self, client_id: str, item_id: str) -> bool:

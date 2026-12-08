@@ -1,0 +1,13 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+exclude = [".venv", ".vercel", "__pycache__"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+# E501 allowed for structured LLM prompt strings & SQL blocks; B008 needed for FastAPI Form/Body/Header/File defaults.
+ignore = ["E501", "B008"]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

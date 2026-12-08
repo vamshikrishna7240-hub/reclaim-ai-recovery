@@ -115,21 +115,38 @@ def _ensure_db_ready() -> None:
         _initialized_conn_fn = db.get_connection
 
 
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' https://cdn.tailwindcss.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Ensure DB readiness on API requests and add security headers to all responses."""
+    """Ensure DB readiness on API requests and attach hardened security headers."""
 
     async def dispatch(
         self,
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        """Initialize DB lazily for API calls and attach baseline HTTP security headers."""
+        """Initialize DB lazily for API calls and attach HTTP security headers."""
         if request.url.path.startswith("/api/"):
             _ensure_db_ready()
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = _CSP_POLICY
         return response
 
 
@@ -150,10 +167,18 @@ app = FastAPI(
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=app_config.ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-Claim-Token",
+        "X-Claim-Tokens",
+        "X-Recovery-Token",
+        "X-Staff-Token",
+        "X-Admin-Token",
+    ],
 )
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -166,9 +191,23 @@ def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
 
 
 def _client_key(request: Request) -> str:
+    """
+    Derive caller IP cleanly from trusted Vercel proxy headers or direct socket,
+    ignoring arbitrary leftmost spoofed X-Forwarded-For entries.
+    """
+    vercel_ip = (request.headers.get("x-real-ip") or "").strip()
+    if vercel_ip:
+        return vercel_ip
+    vercel_fwd = request.headers.get("x-vercel-forwarded-for", "")
+    if vercel_fwd:
+        hops = [h.strip() for h in vercel_fwd.split(",") if h.strip()]
+        if hops:
+            return hops[-1]
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+        if hops:
+            return hops[-1]
     return (request.client.host if request.client else "") or "unknown"
 
 
@@ -465,6 +504,7 @@ async def get_verification_questions(
 @app.post("/api/matches/{match_id}/verify")
 async def verify_match(
     match_id: str,
+    request: Request,
     body: VerifyMatchRequest = Body(...),
     authorization: Optional[str] = Header(None),
     x_claim_token: Optional[str] = Header(None),
@@ -484,7 +524,6 @@ async def verify_match(
     )
 
     claimant_answers = body.claimant_answers
-    client_id = sanitize_text(str(body.client_id or "anonymous")) or "anonymous"
     challenge_token = (body.challenge_token or "").strip()
 
     if not challenge_token:
@@ -492,7 +531,8 @@ async def verify_match(
     if not isinstance(claimant_answers, list) or len(claimant_answers) < 2:
         raise HTTPException(status_code=400, detail="Claimant answers must be provided for all verification questions.")
 
-    rate_key = f"{client_id}:{hash_token(matched_claim_token)[:12]}"
+    # Derive rate-limit key strictly from trusted server IP & claim token hash (never spoofable body.client_id)
+    rate_key = f"{_client_key(request)}:{hash_token(matched_claim_token)[:12]}"
     if not rate_limiter.is_allowed(rate_key, match_id):
         raise HTTPException(
             status_code=429,

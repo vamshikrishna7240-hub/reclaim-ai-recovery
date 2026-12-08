@@ -1,4 +1,4 @@
-name: Offline CI Regression Suite
+name: Quality, Security & Regression Suite
 
 on:
   push:
@@ -14,20 +14,51 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Run Ruff lint checks
+        run: ruff check .
+      - name: Compile Python bytecode
+        run: python -m py_compile main.py api/index.py core/*.py agents/*.py db/*.py tests/*.py
+      - name: Validate frontend JavaScript syntax
+        run: |
+          for js in static/js/*.js; do
+            node --check "$js"
+          done
+      - name: Run deterministic offline regression tests with coverage
+        run: pytest tests/test_unit_mocked.py -v --cov=core --cov=agents --cov=db --cov=main --cov-report=term-missing --cov-fail-under=80
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: reclaim_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-      - name: Run deterministic offline regression tests
-        run: pytest tests/test_unit_mocked.py -v
-      - name: Validate frontend script syntax
-        run: |
-          python -c '
-          import re, subprocess, tempfile
-          html = open("static/index.html").read()
-          for s in re.findall(r"<script(?![^>]*src=)[^>]*>(.*?)</script>", html, re.S):
-              with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
-                  f.write(s)
-                  path = f.name
-              subprocess.run(["node", "--check", path], check=True)
-          '
+          pip install -r requirements-dev.txt
+      - name: Run real PostgreSQL concurrency and migration integration tests
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres_ci_password@localhost:5432/reclaim_test
+        run: pytest tests/test_postgres_integration.py -v
