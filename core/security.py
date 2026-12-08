@@ -4,7 +4,7 @@ import re
 import struct
 import time
 import zlib
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from core.config import ALLOWED_MIME_TYPES, MAX_IMAGE_BYTES
 
