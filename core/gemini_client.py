@@ -196,7 +196,7 @@ class GeminiService:
         if not vec_a or not vec_b or len(vec_a) != len(vec_b):
             return 0.0
 
-        dot = math.fsum(float(a) * float(b) for a, b in zip(vec_a, vec_b))
+        dot = math.fsum(float(a) * float(b) for a, b in zip(vec_a, vec_b, strict=True))
         norm_a = math.sqrt(math.fsum(float(a) * float(a) for a in vec_a))
         norm_b = math.sqrt(math.fsum(float(b) * float(b) for b in vec_b))
 
